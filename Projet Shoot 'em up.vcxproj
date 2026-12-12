@@ -20,12 +20,14 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="affichage.cpp" />
+    <ClCompile Include="enemy.cpp" />
     <ClCompile Include="jeu.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="runApplication.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="affichage.h" />
+    <ClInclude Include="enemy.h" />
     <ClInclude Include="jeu.h" />
     <ClInclude Include="runApplication.h" />
   </ItemGroup>

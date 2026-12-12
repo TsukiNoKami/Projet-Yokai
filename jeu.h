@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <vector>
+#include "enemy.h"
 
 constexpr int WINDOW_WIDTH = 800;
 constexpr int WINDOW_HEIGHT = 600;
@@ -8,7 +9,6 @@ enum class GameState { MainMenu, Playing, Paused, UpgradeSelection, Victory, Gam
 enum class ScrollDirection { Vertical, Horizontal };
 enum class Rarity { Common, Uncommon, Rare, Epic, Legendary };
 enum class UpgradeType { Damage, AttackSpeed, MovementSpeed, MaxHealth, Multishot };
-enum class EnemyType { Kitsune, Tengu, Oni, Orochi };
 struct Upgrade { UpgradeType type; Rarity rarity; float value; };
 struct Projectile
 {
@@ -34,12 +34,15 @@ struct Game
 {
     Player player;
     std::vector<Projectile> projectiles;
+    std::vector<EnemyState> enemies;
     GameState state = GameState::Playing;
     ScrollDirection direction = ScrollDirection::Vertical;
     int score = 0;
     int level = 1;
     float distance = 0.0f;
     float levelLength = 5000.0f;
+    float enemySpawnTimer = 0.0f;
+    float enemySpawnInterval = 1.0f;
 };
 Game createGame();
 void updateGame(Game& game, float deltaTime);

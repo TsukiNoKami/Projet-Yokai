@@ -70,10 +70,20 @@ void renderProjectiles(SDL_Renderer* renderer, const Game& game)
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
+void renderEnemies(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_SetRenderDrawColor(renderer, 80, 200, 255, 255);
+
+    for (const EnemyState& enemy : game.enemies)
+    {
+        SDL_RenderFillRect(renderer, &enemy.rect);
+    }
+}
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
     SDL_SetRenderDrawColor(renderer, 9, 11, 25, 255);
     SDL_RenderClear(renderer);
+    renderEnemies(renderer, game);
     renderProjectiles(renderer, game);
     renderPlayer(renderer, game.player);
     renderHUD(renderer, game);

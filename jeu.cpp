@@ -1,6 +1,7 @@
 #include "jeu.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 Game createGame()
 {
@@ -83,10 +84,60 @@ void updateProjectiles(Game& game, float deltaTime)
     projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(),
         isProjectileOutside), projectiles.end());
 }
+void spawnEnemy(Game& game, EnemyType type, float x, float y)
+{
+    EnemyState enemy{};
+    createEnemy(enemy, type, x, y);
+    game.enemies.push_back(enemy);
+}
+void spawnRandomEnemy(Game& game)
+{
+    constexpr int enemySize = 36;
+
+    if (game.direction == ScrollDirection::Vertical)
+    {
+        float x = static_cast<float>(
+            std::rand() % (WINDOW_WIDTH - enemySize + 1));
+        spawnEnemy(game, EnemyType::Kitsune, x, -enemySize);
+    }
+    else
+    {
+        float y = static_cast<float>(
+            std::rand() % (WINDOW_HEIGHT - enemySize + 1));
+        spawnEnemy(game, EnemyType::Kitsune, WINDOW_WIDTH, y);
+    }
+}
+void updateEnemySpawn(Game& game, float deltaTime)
+{
+    game.enemySpawnTimer += deltaTime;
+
+    if (game.enemySpawnTimer >= game.enemySpawnInterval)
+    {
+        spawnEnemy(game, EnemyType::Kitsune, 200.0f, -36.0f);
+        
+        game.enemySpawnTimer -= game.enemySpawnInterval;
+    }
+}
+void updateEnemies(Game& game, float deltaTime)
+{
+    for (EnemyState& enemy : game.enemies)
+    {
+        if (game.direction == ScrollDirection::Vertical)
+        {
+            enemy.rect.y += enemy.speed * deltaTime;
+        }
+        else
+        {
+            enemy.rect.x -= enemy.speed * deltaTime;
+        }
+    }
+}
 void updateGame(Game& game, float deltaTime)
 {
     if (game.state != GameState::Playing) return;
     movePlayer(game.player, deltaTime);
     updateProjectiles(game, deltaTime);
     updateShooting(game, deltaTime);
+    updateEnemySpawn(game, deltaTime);
+    updateEnemies(game, deltaTime);
 }
