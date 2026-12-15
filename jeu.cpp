@@ -88,7 +88,25 @@ void spawnEnemy(Game& game, EnemyType type, float x, float y)
 {
     EnemyState enemy{};
     createEnemy(enemy, type, x, y);
+
+    if (game.direction == ScrollDirection::Vertical)
+        enemy.spawnPosition = x;
+    else
+        enemy.spawnPosition = y;
+
     game.enemies.push_back(enemy);
+}
+EnemyType getRandomEnemyType()
+{
+    int chance = std::rand() % 100;
+
+    if (chance < 60)
+        return EnemyType::Kitsune;
+
+    if (chance < 90)
+        return EnemyType::Tengu;
+
+    return EnemyType::Oni;
 }
 void spawnRandomEnemy(Game& game)
 {
@@ -113,31 +131,163 @@ void updateEnemySpawn(Game& game, float deltaTime)
 
     if (game.enemySpawnTimer >= game.enemySpawnInterval)
     {
-        spawnEnemy(game, EnemyType::Kitsune, 200.0f, -36.0f);
-        
+        spawnRandomEnemy(game);
+
         game.enemySpawnTimer -= game.enemySpawnInterval;
     }
+}
+void moveEnemyStraight(EnemyState& enemy,
+    ScrollDirection direction, float deltaTime)
+{
+    if (direction == ScrollDirection::Vertical)
+        enemy.rect.y += enemy.speed * deltaTime;
+    else
+        enemy.rect.x -= enemy.speed * deltaTime;
+}
+void moveTengu(EnemyState& enemy,
+    ScrollDirection direction, float deltaTime)
+{
+    moveEnemyStraight(enemy, direction, deltaTime);
+
+    float offset = std::sin(enemy.movementTime * 3.0f) * 80.0f;
+
+    if (direction == ScrollDirection::Vertical)
+        enemy.rect.x = enemy.spawnPosition + offset;
+    else
+        enemy.rect.y = enemy.spawnPosition + offset;
 }
 void updateEnemies(Game& game, float deltaTime)
 {
     for (EnemyState& enemy : game.enemies)
     {
-        if (game.direction == ScrollDirection::Vertical)
+        enemy.movementTime += deltaTime;
+
+        switch (enemy.type)
         {
-            enemy.rect.y += enemy.speed * deltaTime;
-        }
-        else
-        {
-            enemy.rect.x -= enemy.speed * deltaTime;
+        case EnemyType::Tengu:
+            moveTengu(enemy, game.direction, deltaTime);
+            break;
+
+        default:
+            moveEnemyStraight(enemy, game.direction, deltaTime);
+            break;
         }
     }
+}
+
+bool isEnemyOutside(const EnemyState& enemy)
+{
+    const SDL_FRect& rect = enemy.rect;
+
+    return rect.y > WINDOW_HEIGHT || rect.x + rect.w < 0.0f;
+}
+void removeOutsideEnemies(Game& game)
+{
+    auto& enemies = game.enemies;
+
+    enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
+        isEnemyOutside), enemies.end());
+}
+void checkProjectileHit(Projectile& projectile, EnemyState& enemy)
+{
+    if (projectile.destroyed || enemy.health <= 0.0f) return;
+
+    if (SDL_HasRectIntersectionFloat(&projectile.rect, &enemy.rect))
+    {
+        enemy.health -= projectile.damage;
+        projectile.destroyed = true;
+    }
+}
+void checkProjectileCollisions(Game& game)
+{
+    for (Projectile& projectile : game.projectiles)
+    {
+        for (EnemyState& enemy : game.enemies)
+        {
+            checkProjectileHit(projectile, enemy);
+
+            if (projectile.destroyed) break;
+        }
+    }
+}
+bool isProjectileDestroyed(const Projectile& projectile)
+{
+    return projectile.destroyed;
+}
+void removeDestroyedProjectiles(Game& game)
+{
+    auto& projectiles = game.projectiles;
+
+    projectiles.erase(std::remove_if(projectiles.begin(),
+        projectiles.end(), isProjectileDestroyed), projectiles.end());
+}
+bool isEnemyDead(const EnemyState& enemy)
+{
+    return enemy.health <= 0.0f;
+}
+void rewardPlayer(Game& game, const EnemyState& enemy)
+{
+    game.score += enemy.scoreReward;
+    game.player.experience += enemy.experienceReward;
+}
+void removeDeadEnemies(Game& game)
+{
+    for (const EnemyState& enemy : game.enemies)
+    {
+        if (isEnemyDead(enemy))
+        {
+            rewardPlayer(game, enemy);
+        }
+    }
+
+    auto& enemies = game.enemies;
+
+    enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
+        isEnemyDead), enemies.end());
+}
+void damagePlayer(Game& game)
+{
+    Player& player = game.player;
+
+    if (player.invulnerabilityTimer > 0.0f) return;
+
+    player.health--;
+    player.invulnerabilityTimer = 1.0f;
+
+    if (player.health <= 0)
+    {
+        game.state = GameState::GameOver;
+    }
+}
+void checkPlayerCollisions(Game& game)
+{
+    for (const EnemyState& enemy : game.enemies)
+    {
+        if (SDL_HasRectIntersectionFloat(&game.player.rect, &enemy.rect))
+        {
+            damagePlayer(game);
+            break;
+        }
+    }
+}
+void updateInvulnerability(Player& player, float deltaTime)
+{
+    player.invulnerabilityTimer = std::max(
+        0.0f, player.invulnerabilityTimer - deltaTime);
 }
 void updateGame(Game& game, float deltaTime)
 {
     if (game.state != GameState::Playing) return;
+
+    updateInvulnerability(game.player, deltaTime);
     movePlayer(game.player, deltaTime);
     updateProjectiles(game, deltaTime);
     updateShooting(game, deltaTime);
     updateEnemySpawn(game, deltaTime);
     updateEnemies(game, deltaTime);
+    checkProjectileCollisions(game);
+    removeDestroyedProjectiles(game);
+    removeDeadEnemies(game);
+    removeOutsideEnemies(game);
+    checkPlayerCollisions(game);
 }

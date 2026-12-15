@@ -4,6 +4,13 @@
 
 void renderPlayer(SDL_Renderer* renderer, const Player& player)
 {
+    if (player.invulnerabilityTimer > 0.0f)
+    {
+        int blink = static_cast<int>(player.invulnerabilityTimer * 10.0f);
+
+        if (blink % 2 == 0) return;
+    }
+
     SDL_SetRenderDrawColor(renderer, 0, 229, 255, 255);
     SDL_RenderFillRect(renderer, &player.rect);
 }

@@ -28,6 +28,9 @@ struct EnemyState
     float maxHealth;
     int scoreReward;
     int experienceReward;
+    float spawnPosition = 0.0f;
+    float movementTime = 0.0f;
 };
 
 void createEnemy(EnemyState& enemy, EnemyType type, float x, float y);
+EnemyStats getEnemyStats(EnemyType type);

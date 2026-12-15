@@ -16,6 +16,7 @@ struct Projectile
     float velocityX;
     float velocityY;
     float damage;
+    bool destroyed = false;
 };
 struct Player
 {
@@ -28,6 +29,7 @@ struct Player
     float damage = 10.0f;
     float attackSpeed = 4.0f;
     float projectileSpeed = 550.0f;
+    float invulnerabilityTimer = 0.0f;
     float shootCooldown = 0.0f;
 };
 struct Game
