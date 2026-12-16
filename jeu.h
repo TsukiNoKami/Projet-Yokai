@@ -17,15 +17,21 @@ struct Projectile
     float velocityY;
     float damage;
     bool destroyed = false;
+    bool sinusoidal = false;
+    float elapsedTime = 0.0f;
+    float waveAmplitude = 0.0f;
+    float waveFrequency = 0.0f;
 };
 struct Player
 {
     SDL_FRect rect;
     float speed;
-    int health = 5;
-    int maxHealth = 5;
+    int health = 3;
+    int maxHealth = 3;
     int experience = 0;
     int experienceRequired = 100;
+    int upgradeLevel = 1;
+    int multishot = 1;
     float damage = 10.0f;
     float attackSpeed = 4.0f;
     float projectileSpeed = 550.0f;
@@ -36,6 +42,10 @@ struct Game
 {
     Player player;
     std::vector<Projectile> projectiles;
+    std::vector<Projectile> enemyProjectiles;
+    std::vector<Upgrade> availableUpgrades;
+    int selectedUpgrade = 0;
+    bool menuKeyPressed = false;
     std::vector<EnemyState> enemies;
     GameState state = GameState::Playing;
     ScrollDirection direction = ScrollDirection::Vertical;
@@ -45,6 +55,9 @@ struct Game
     float levelLength = 5000.0f;
     float enemySpawnTimer = 0.0f;
     float enemySpawnInterval = 1.0f;
+    float elapsedTime = 0.0f;
+    float difficulty = 1.0f;
 };
+
 Game createGame();
 void updateGame(Game& game, float deltaTime);

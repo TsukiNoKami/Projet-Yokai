@@ -51,6 +51,23 @@ Projectile createProjectile(const Game& game)
     }
     return projectile;
 }
+void firePlayerProjectiles(Game& game)
+{
+    int count = game.player.multishot;
+
+    for (int i = 0; i < count; i++)
+    {
+        Projectile projectile = createProjectile(game);
+        float offset = (i - (count - 1) / 2.0f) * 12.0f;
+
+        if (game.direction == ScrollDirection::Vertical)
+            projectile.rect.x += offset;
+        else
+            projectile.rect.y += offset;
+
+        game.projectiles.push_back(projectile);
+    }
+}
 void updateShooting(Game& game, float deltaTime)
 {
     Player& player = game.player;
@@ -63,7 +80,7 @@ void updateShooting(Game& game, float deltaTime)
     }
     while (player.shootCooldown <= 0.0f)
     {
-        game.projectiles.push_back(createProjectile(game));
+        firePlayerProjectiles(game);
         player.shootCooldown += 1.0f / player.attackSpeed;
     }
 }
@@ -94,6 +111,13 @@ void spawnEnemy(Game& game, EnemyType type, float x, float y)
     else
         enemy.spawnPosition = y;
 
+    enemy.health *= game.difficulty;
+    enemy.maxHealth = enemy.health;
+
+    enemy.speed *= std::min(
+        1.0f + (game.difficulty - 1.0f) * 0.15f,
+        1.6f);
+
     game.enemies.push_back(enemy);
 }
 EnemyType getRandomEnemyType()
@@ -110,19 +134,22 @@ EnemyType getRandomEnemyType()
 }
 void spawnRandomEnemy(Game& game)
 {
-    constexpr int enemySize = 36;
+    EnemyType type = getRandomEnemyType();
+    EnemyStats stats = getEnemyStats(type);
 
     if (game.direction == ScrollDirection::Vertical)
     {
-        float x = static_cast<float>(
-            std::rand() % (WINDOW_WIDTH - enemySize + 1));
-        spawnEnemy(game, EnemyType::Kitsune, x, -enemySize);
+        int maxX = WINDOW_WIDTH - static_cast<int>(stats.width);
+        float x = static_cast<float>(std::rand() % (maxX + 1));
+
+        spawnEnemy(game, type, x, -stats.height);
     }
     else
     {
-        float y = static_cast<float>(
-            std::rand() % (WINDOW_HEIGHT - enemySize + 1));
-        spawnEnemy(game, EnemyType::Kitsune, WINDOW_WIDTH, y);
+        int maxY = WINDOW_HEIGHT - static_cast<int>(stats.height);
+        float y = static_cast<float>(std::rand() % (maxY + 1));
+
+        spawnEnemy(game, type, WINDOW_WIDTH, y);
     }
 }
 void updateEnemySpawn(Game& game, float deltaTime)
@@ -150,11 +177,18 @@ void moveTengu(EnemyState& enemy,
     moveEnemyStraight(enemy, direction, deltaTime);
 
     float offset = std::sin(enemy.movementTime * 3.0f) * 80.0f;
+    float position = enemy.spawnPosition + offset;
 
     if (direction == ScrollDirection::Vertical)
-        enemy.rect.x = enemy.spawnPosition + offset;
+    {
+        enemy.rect.x = std::clamp(
+            position, 0.0f, WINDOW_WIDTH - enemy.rect.w);
+    }
     else
-        enemy.rect.y = enemy.spawnPosition + offset;
+    {
+        enemy.rect.y = std::clamp(
+            position, 0.0f, WINDOW_HEIGHT - enemy.rect.h);
+    }
 }
 void updateEnemies(Game& game, float deltaTime)
 {
@@ -275,10 +309,490 @@ void updateInvulnerability(Player& player, float deltaTime)
     player.invulnerabilityTimer = std::max(
         0.0f, player.invulnerabilityTimer - deltaTime);
 }
-void updateGame(Game& game, float deltaTime)
+Projectile createEnemyProjectile(const Game& game, const EnemyState& enemy)
 {
+    Projectile projectile{};
+    projectile.rect = { enemy.rect.x + enemy.rect.w / 2.0f - 5.0f,
+        enemy.rect.y + enemy.rect.h / 2.0f - 5.0f, 10.0f, 10.0f };
+
+    float x = game.player.rect.x + game.player.rect.w / 2.0f
+        - projectile.rect.x - 5.0f;
+    float y = game.player.rect.y + game.player.rect.h / 2.0f
+        - projectile.rect.y - 5.0f;
+
+    float length = std::sqrt(x * x + y * y);
+
+    if (length > 0.0f)
+    {
+        projectile.velocityX = x / length * 220.0f;
+        projectile.velocityY = y / length * 220.0f;
+    }
+
+    projectile.damage = 1.0f;
+    return projectile;
+}
+void fireEnemyProjectile(Game& game, float x, float y,
+    float angle, float speed)
+{
+    Projectile projectile{};
+
+    projectile.rect = { x - 4.0f, y - 4.0f, 8.0f, 8.0f };
+    projectile.velocityX = std::cos(angle) * speed;
+    projectile.velocityY = std::sin(angle) * speed;
+    projectile.damage = 1.0f;
+    projectile.destroyed = false;
+
+    game.enemyProjectiles.push_back(projectile);
+}
+float getAngleToPlayer(const Game& game, const EnemyState& enemy)
+{
+    float enemyX = enemy.rect.x + enemy.rect.w / 2.0f;
+    float enemyY = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    float playerX = game.player.rect.x + game.player.rect.w / 2.0f;
+    float playerY = game.player.rect.y + game.player.rect.h / 2.0f;
+
+    return std::atan2(playerY - enemyY, playerX - enemyX);
+}
+void fireFanPattern(Game& game, const EnemyState& enemy)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    float angle = getAngleToPlayer(game, enemy);
+
+    int projectileCount = 3;
+    float spread = 0.30f;
+
+    for (int i = 0; i < projectileCount; i++)
+    {
+        float offset = (i - (projectileCount - 1) / 2.0f)
+            * spread;
+
+        fireEnemyProjectile(game, x, y,
+            angle + offset, 180.0f);
+    }
+}
+void fireAimedPattern(Game& game, const EnemyState& enemy)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    float angle = getAngleToPlayer(game, enemy);
+
+    fireEnemyProjectile(game, x, y, angle, 300.0f);
+}
+void updateOniBurst(Game& game, EnemyState& enemy,
+    float deltaTime)
+{
+    if (enemy.burstShotsRemaining == 0)
+    {
+        if (enemy.shootTimer < 2.0f)
+            return;
+
+        enemy.burstShotsRemaining = 3;
+        enemy.burstTimer = 0.0f;
+        enemy.shootTimer = 0.0f;
+    }
+
+    enemy.burstTimer -= deltaTime;
+
+    if (enemy.burstTimer <= 0.0f)
+    {
+        fireAimedPattern(game, enemy);
+
+        enemy.burstShotsRemaining--;
+        enemy.burstTimer = 0.15f;
+    }
+}
+void fireSinusoidalPattern(Game& game, const EnemyState& enemy)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    float angle = getAngleToPlayer(game, enemy);
+
+    fireEnemyProjectile(game, x, y, angle, 200.0f);
+
+    Projectile& projectile = game.enemyProjectiles.back();
+
+    projectile.sinusoidal = true;
+    projectile.waveAmplitude = 45.0f;
+    projectile.waveFrequency = 5.0f;
+}
+void moveSinusoidalProjectile(Projectile& projectile, float deltaTime)
+{
+    float previousWave = std::sin(
+        projectile.elapsedTime * projectile.waveFrequency);
+
+    projectile.elapsedTime += deltaTime;
+
+    float currentWave = std::sin(
+        projectile.elapsedTime * projectile.waveFrequency);
+
+    float offset = (currentWave - previousWave)
+        * projectile.waveAmplitude;
+
+    float speed = std::sqrt(
+        projectile.velocityX * projectile.velocityX
+        + projectile.velocityY * projectile.velocityY);
+
+    if (speed <= 0.0f)
+        return;
+
+    projectile.rect.x += -projectile.velocityY / speed * offset;
+    projectile.rect.y += projectile.velocityX / speed * offset;
+}
+void fireCircularPattern(Game& game, const EnemyState& enemy)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    constexpr float PI = 3.14159265f;
+    constexpr int projectileCount = 12;
+
+    for (int i = 0; i < projectileCount; i++)
+    {
+        float angle = 2.0f * PI * i / projectileCount;
+
+        fireEnemyProjectile(game, x, y, angle, 150.0f);
+    }
+}
+void fireSpiralPattern(Game& game, EnemyState& enemy)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    constexpr float PI = 3.14159265f;
+
+    for (int i = 0; i < 3; i++)
+    {
+        float angle = enemy.spiralAngle
+            + i * (2.0f * PI / 3.0f);
+
+        fireEnemyProjectile(game, x, y, angle, 170.0f);
+    }
+
+    enemy.spiralAngle += 0.25f;
+
+    if (enemy.spiralAngle >= 2.0f * PI)
+    {
+        enemy.spiralAngle -= 2.0f * PI;
+    }
+}
+void updateOrochiShooting(Game& game, EnemyState& enemy,
+    float deltaTime)
+{
+    enemy.spiralTimer += deltaTime;
+
+    if (enemy.spiralTimer >= 0.12f)
+    {
+        fireSpiralPattern(game, enemy);
+        enemy.spiralTimer = 0.0f;
+    }
+
+    if (enemy.shootTimer >= 3.0f)
+    {
+        fireCircularPattern(game, enemy);
+        enemy.shootTimer = 0.0f;
+    }
+}
+void updateEnemyShooting(Game& game, float deltaTime)
+{
+    for (EnemyState& enemy : game.enemies)
+    {
+        enemy.shootTimer += deltaTime;
+
+        switch (enemy.type)
+        {
+        case EnemyType::Kitsune:
+
+            if (enemy.shootTimer >= 3.0f)
+            {
+                fireFanPattern(game, enemy);
+                enemy.shootTimer = 0.0f;
+            }
+            break;
+
+        case EnemyType::Oni:
+
+            updateOniBurst(game, enemy, deltaTime);
+            break;
+
+        case EnemyType::Tengu:
+
+            if (enemy.shootTimer >= 1.8f)
+            {
+                fireSinusoidalPattern(game, enemy);
+                enemy.shootTimer = 0.0f;
+            }
+            break;
+
+        case EnemyType::Orochi:
+
+            updateOrochiShooting(game, enemy, deltaTime);
+            break;
+
+        default:
+            break;
+        }
+    }
+}
+void updateEnemyProjectiles(Game& game, float deltaTime)
+{
+    for (Projectile& projectile : game.enemyProjectiles)
+    {
+        projectile.rect.x += projectile.velocityX * deltaTime;
+        projectile.rect.y += projectile.velocityY * deltaTime;
+        if (projectile.sinusoidal)
+        {
+            moveSinusoidalProjectile(projectile, deltaTime);
+        }
+    }
+
+    auto& projectiles = game.enemyProjectiles;
+
+    projectiles.erase(std::remove_if(projectiles.begin(),
+        projectiles.end(), isProjectileOutside), projectiles.end());
+}
+void checkEnemyProjectileCollisions(Game& game)
+{
+    for (Projectile& projectile : game.enemyProjectiles)
+    {
+        if (projectile.destroyed) continue;
+
+        if (SDL_HasRectIntersectionFloat(
+            &projectile.rect, &game.player.rect))
+        {
+            damagePlayer(game);
+            projectile.destroyed = true;
+        }
+
+        if (game.state == GameState::GameOver) break;
+    }
+}
+void removeDestroyedEnemyProjectiles(Game& game)
+{
+    auto& projectiles = game.enemyProjectiles;
+
+    projectiles.erase(std::remove_if(projectiles.begin(),
+        projectiles.end(), isProjectileDestroyed), projectiles.end());
+}
+Rarity getRandomRarity()
+{
+    int chance = std::rand() % 100;
+
+    if (chance < 50) return Rarity::Common;
+    if (chance < 75) return Rarity::Uncommon;
+    if (chance < 90) return Rarity::Rare;
+    if (chance < 98) return Rarity::Epic;
+
+    return Rarity::Legendary;
+}
+float getRarityMultiplier(Rarity rarity)
+{
+    switch (rarity)
+    {
+    case Rarity::Common: return 1.0f;
+    case Rarity::Uncommon: return 1.25f;
+    case Rarity::Rare: return 1.5f;
+    case Rarity::Epic: return 2.0f;
+    case Rarity::Legendary: return 3.0f;
+    }
+
+    return 1.0f;
+}
+float getUpgradeBaseValue(UpgradeType type)
+{
+    switch (type)
+    {
+    case UpgradeType::Damage: return 1.0f;
+    case UpgradeType::AttackSpeed: return 0.25f;
+    case UpgradeType::MovementSpeed: return 10.0f;
+    case UpgradeType::MaxHealth: return 1.0f;
+    case UpgradeType::Multishot: return 1.0f;
+    }
+
+    return 0.0f;
+}
+Upgrade createRandomUpgrade()
+{
+    Upgrade upgrade{};
+
+    upgrade.type = static_cast<UpgradeType>(std::rand() % 5);
+    upgrade.rarity = getRandomRarity();
+
+    if (upgrade.type == UpgradeType::Multishot)
+    {
+        if (upgrade.rarity == Rarity::Common
+            || upgrade.rarity == Rarity::Uncommon)
+        {
+            upgrade.type = UpgradeType::Damage;
+        }
+    }
+
+    upgrade.value = getUpgradeBaseValue(upgrade.type)
+        * getRarityMultiplier(upgrade.rarity);
+
+    if (upgrade.type == UpgradeType::Multishot)
+    {
+        upgrade.value = getRarityMultiplier(upgrade.rarity) - 0.5f;
+    }
+
+    if (upgrade.type == UpgradeType::MaxHealth
+        || upgrade.type == UpgradeType::Multishot)
+    {
+        upgrade.value = std::round(upgrade.value);
+    }
+
+    return upgrade;
+}
+bool isUpgradeAvailable(const Player& player, UpgradeType type)
+{
+    switch (type)
+    {
+    case UpgradeType::Damage:
+        return true;
+
+    case UpgradeType::AttackSpeed:
+        return player.attackSpeed < 10.0f;
+
+    case UpgradeType::MovementSpeed:
+        return player.speed < 450.0f;
+
+    case UpgradeType::MaxHealth:
+        return player.maxHealth < 5;
+
+    case UpgradeType::Multishot:
+        return player.multishot < 5;
+    }
+
+    return false;
+}
+void generateUpgrades(Game& game)
+{
+    game.availableUpgrades.clear();
+    game.selectedUpgrade = 0;
+    game.menuKeyPressed = true;
+
+    while (game.availableUpgrades.size() < 3)
+    {
+        Upgrade upgrade = createRandomUpgrade();
+
+        if (isUpgradeAvailable(game.player, upgrade.type))
+        {
+            game.availableUpgrades.push_back(upgrade);
+        }
+    }
+}
+void checkLevelUp(Game& game)
+{
+    Player& player = game.player;
+
     if (game.state != GameState::Playing) return;
 
+    if (player.experience >= player.experienceRequired)
+    {
+        player.experience -= player.experienceRequired;
+        player.upgradeLevel++;
+
+        player.experienceRequired = static_cast<int>(
+            player.experienceRequired * 1.40f);
+
+        generateUpgrades(game);
+
+        game.state = GameState::UpgradeSelection;
+    }
+}
+void applyUpgrade(Player& player, const Upgrade& upgrade)
+{
+    switch (upgrade.type)
+    {
+    case UpgradeType::Damage:
+        player.damage += upgrade.value;
+        break;
+
+    case UpgradeType::AttackSpeed:
+        player.attackSpeed = std::min(
+            player.attackSpeed + upgrade.value, 10.0f);
+        break;
+
+    case UpgradeType::MovementSpeed:
+        player.speed = std::min(
+            player.speed + upgrade.value, 450.0f);
+        break;
+
+    case UpgradeType::MaxHealth:
+    {
+        int previousMaxHealth = player.maxHealth;
+
+        player.maxHealth = std::min(
+            player.maxHealth + static_cast<int>(upgrade.value), 5);
+
+        player.health += player.maxHealth - previousMaxHealth;
+        break;
+    }
+
+    case UpgradeType::Multishot:
+        player.multishot = std::min(
+            player.multishot + static_cast<int>(upgrade.value), 5);
+        break;
+    }
+}
+void selectUpgrade(Game& game, int index)
+{
+    if (index < 0) return;
+    if (index >= static_cast<int>(game.availableUpgrades.size())) return;
+
+    applyUpgrade(game.player, game.availableUpgrades[index]);
+
+    game.availableUpgrades.clear();
+    game.player.invulnerabilityTimer = 2.0f;
+    game.state = GameState::Playing;
+}
+void updateUpgradeSelection(Game& game)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    bool left = keys[SDL_SCANCODE_A];
+    bool right = keys[SDL_SCANCODE_D];
+    bool confirm = keys[SDL_SCANCODE_RETURN];
+
+    if (!left && !right && !confirm)
+    {
+        game.menuKeyPressed = false;
+        return;
+    }
+
+    if (game.menuKeyPressed) return;
+    game.menuKeyPressed = true;
+
+    if (left)
+        game.selectedUpgrade = (game.selectedUpgrade + 2) % 3;
+    else if (right)
+        game.selectedUpgrade = (game.selectedUpgrade + 1) % 3;
+    else if (confirm)
+        selectUpgrade(game, game.selectedUpgrade);
+}
+void updateDifficulty(Game& game, float deltaTime)
+{
+    game.elapsedTime += deltaTime;
+
+    game.difficulty = 1.0f + game.elapsedTime / 60.0f;
+
+    game.enemySpawnInterval = std::max(
+        0.30f, 1.0f / game.difficulty);
+}
+void updateGame(Game& game, float deltaTime)
+{
+    if (game.state == GameState::UpgradeSelection)
+    {
+        updateUpgradeSelection(game);
+        return;
+    }
+    if (game.state != GameState::Playing) return;
+
+    updateDifficulty(game, deltaTime);
     updateInvulnerability(game.player, deltaTime);
     movePlayer(game.player, deltaTime);
     updateProjectiles(game, deltaTime);
@@ -289,5 +803,11 @@ void updateGame(Game& game, float deltaTime)
     removeDestroyedProjectiles(game);
     removeDeadEnemies(game);
     removeOutsideEnemies(game);
+    updateEnemyShooting(game, deltaTime);
+    updateEnemyProjectiles(game, deltaTime);
     checkPlayerCollisions(game);
+    if (game.state == GameState::GameOver) return;
+    checkEnemyProjectileCollisions(game);
+    removeDestroyedEnemyProjectiles(game);
+    checkLevelUp(game);
 }

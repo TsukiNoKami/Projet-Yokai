@@ -77,22 +77,158 @@ void renderProjectiles(SDL_Renderer* renderer, const Game& game)
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
+SDL_Color getEnemyColor(EnemyType type)
+{
+    switch (type)
+    {
+    case EnemyType::Kitsune:
+        return { 80, 157, 255, 255 };
+
+    case EnemyType::Tengu:
+        return { 255, 38, 126, 255 };
+
+    case EnemyType::Oni:
+        return { 255, 52, 77, 255 };
+
+    case EnemyType::Orochi:
+        return { 255, 209, 102, 255 };
+    }
+
+    return { 255, 255, 255, 255 };
+}
 void renderEnemies(SDL_Renderer* renderer, const Game& game)
 {
-    SDL_SetRenderDrawColor(renderer, 80, 200, 255, 255);
-
     for (const EnemyState& enemy : game.enemies)
     {
+        SDL_Color color = getEnemyColor(enemy.type);
+
+        SDL_SetRenderDrawColor(renderer,
+            color.r, color.g, color.b, color.a);
+
         SDL_RenderFillRect(renderer, &enemy.rect);
     }
+}
+void renderEnemyProjectiles(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_SetRenderDrawColor(renderer, 255, 140, 0, 255);
+
+    for (const Projectile& projectile : game.enemyProjectiles)
+    {
+        SDL_RenderFillRect(renderer, &projectile.rect);
+    }
+}
+SDL_Color getRarityColor(Rarity rarity)
+{
+    switch (rarity)
+    {
+    case Rarity::Common: return { 180, 180, 180, 255 };
+    case Rarity::Uncommon: return { 60, 220, 100, 255 };
+    case Rarity::Rare: return { 60, 140, 255, 255 };
+    case Rarity::Epic: return { 170, 70, 255, 255 };
+    case Rarity::Legendary: return { 255, 190, 40, 255 };
+    }
+
+    return { 255, 255, 255, 255 };
+}
+const char* getUpgradeName(UpgradeType type)
+{
+    switch (type)
+    {
+    case UpgradeType::Damage: return "DEGATS";
+    case UpgradeType::AttackSpeed: return "CADENCE";
+    case UpgradeType::MovementSpeed: return "VITESSE";
+    case UpgradeType::MaxHealth: return "VIE MAX";
+    case UpgradeType::Multishot: return "MULTISHOT";
+    }
+
+    return "UNKNOWN";
+}
+const char* getRarityName(Rarity rarity)
+{
+    switch (rarity)
+    {
+    case Rarity::Common: return "COMMON";
+    case Rarity::Uncommon: return "UNCOMMON";
+    case Rarity::Rare: return "RARE";
+    case Rarity::Epic: return "EPIC";
+    case Rarity::Legendary: return "LEGENDARY";
+    }
+
+    return "UNKNOWN";
+}
+void drawUpgradeCard(SDL_Renderer* renderer,
+    const Upgrade& upgrade, float x, bool selected)
+{
+    SDL_FRect card = { x, 200.0f, 200.0f, 220.0f };
+    SDL_Color color = getRarityColor(upgrade.rarity);
+
+    SDL_SetRenderDrawColor(renderer, 25, 28, 45, 255);
+    SDL_RenderFillRect(renderer, &card);
+
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
+    SDL_RenderRect(renderer, &card);
+
+    if (selected)
+    {
+        SDL_FRect border = { x - 4, 196, 208, 228 };
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        SDL_RenderRect(renderer, &border);
+    }
+
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
+    SDL_RenderDebugText(renderer, x + 20, 230, getRarityName(upgrade.rarity));
+    SDL_RenderDebugText(renderer, x + 20, 280, getUpgradeName(upgrade.type));
+
+    char value[32];
+
+    if (upgrade.type == UpgradeType::MaxHealth
+        || upgrade.type == UpgradeType::Multishot)
+    {
+        std::snprintf(value, sizeof(value), "+%d",
+            static_cast<int>(upgrade.value));
+    }
+    else
+    {
+        std::snprintf(value, sizeof(value), "+%.2f", upgrade.value);
+    }
+    SDL_RenderDebugText(renderer, x + 20, 330, value);
+}
+void drawUpgradeSelection(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_SetRenderDrawColor(renderer, 12, 14, 25, 255);
+    SDL_RenderClear(renderer);
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_RenderDebugText(renderer, 300, 120, "LEVEL UP !");
+    SDL_RenderDebugText(renderer, 260, 150, "CHOISIS TON AMELIORATION");
+
+    for (int i = 0; i < static_cast<int>(game.availableUpgrades.size()); i++)
+    {
+        float x = 70.0f + i * 230.0f;
+
+        drawUpgradeCard(renderer, game.availableUpgrades[i],
+            x, i == game.selectedUpgrade);
+    }
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_RenderDebugText(renderer, 250, 470, "Q / D : NAVIGATION");
+    SDL_RenderDebugText(renderer, 250, 490, "ENTREE : VALIDER");
 }
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
     SDL_SetRenderDrawColor(renderer, 9, 11, 25, 255);
     SDL_RenderClear(renderer);
+
     renderEnemies(renderer, game);
     renderProjectiles(renderer, game);
+    renderEnemyProjectiles(renderer, game);
     renderPlayer(renderer, game.player);
     renderHUD(renderer, game);
+
+    if (game.state == GameState::UpgradeSelection)
+    {
+        drawUpgradeSelection(renderer, game);
+    }
+
     SDL_RenderPresent(renderer);
 }
