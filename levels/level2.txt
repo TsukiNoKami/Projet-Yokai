@@ -1,0 +1,45 @@
+TITLE Royaume des tenebres
+SPEED 140
+LENGTH 12600
+
+SPAWN Kitsune 280 1
+SPAWN Kitsune 280 6
+SPAWN Tengu 700 3
+SPAWN Oni 1120 4
+
+SPAWN Kitsune 1680 0
+SPAWN Kitsune 1680 3
+SPAWN Kitsune 1680 7
+SPAWN Tengu 2240 2
+SPAWN Tengu 2240 5
+
+SPAWN Oni 2800 1
+SPAWN Kitsune 3360 3
+SPAWN Kitsune 3360 6
+SPAWN Tengu 3920 4
+
+SPAWN Oni 4480 6
+SPAWN Tengu 5040 1
+SPAWN Tengu 5040 5
+SPAWN Kitsune 5600 0
+SPAWN Kitsune 5600 7
+
+SPAWN Oni 6160 3
+SPAWN Kitsune 6720 2
+SPAWN Kitsune 6720 5
+SPAWN Tengu 7280 4
+
+SPAWN Kitsune 7840 0
+SPAWN Kitsune 7840 7
+SPAWN Tengu 8400 2
+SPAWN Tengu 8400 6
+SPAWN Oni 8960 5
+
+# Derniere vague
+SPAWN Kitsune 9520 1
+SPAWN Kitsune 9520 6
+SPAWN Tengu 10080 3
+SPAWN Oni 10640 4
+
+# Boss final
+SPAWN Orochi 12600 3

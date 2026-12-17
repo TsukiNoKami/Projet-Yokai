@@ -2,15 +2,16 @@
 #include <SDL3/SDL.h>
 #include <vector>
 #include "enemy.h"
+#include "level.h"
 
 constexpr int WINDOW_WIDTH = 800;
 constexpr int WINDOW_HEIGHT = 600;
-enum class GameState { MainMenu, Playing, Paused, UpgradeSelection, Victory, GameOver };
+enum class GameState { MainMenu, Controls, Credits, Playing, Paused, UpgradeSelection, Victory, GameOver };
 enum class ScrollDirection { Vertical, Horizontal };
 enum class Rarity { Common, Uncommon, Rare, Epic, Legendary };
 enum class UpgradeType { Damage, AttackSpeed, MovementSpeed, MaxHealth, Multishot };
 struct Upgrade { UpgradeType type; Rarity rarity; float value; };
-constexpr int MAX_LEVELS = 3;
+constexpr int MAX_LEVELS = 2;
 struct Projectile
 {
     SDL_FRect rect;
@@ -48,7 +49,7 @@ struct Game
     int selectedUpgrade = 0;
     bool menuKeyPressed = false;
     std::vector<EnemyState> enemies;
-    GameState state = GameState::Playing;
+    GameState state = GameState::MainMenu;
     ScrollDirection direction = ScrollDirection::Vertical;
     int score = 0;
     int level = 1;
@@ -64,6 +65,20 @@ struct Game
     float mouseX = 0.0f;
     float mouseY = 0.0f;
     bool mouseShooting = false;
+    LevelData levelData;
+    std::size_t nextSpawnIndex = 0;
+    std::string levelErrorMessage;
+    int selectedMenu = 0;
+    bool quitRequested = false;
+    int selectedPause = 0;
+    bool escapeKeyPressed = false;
+    bool debugMode = false;
+    bool debugKeyPressed = false;
+    float frameTime = 0.0f;
+    float fps = 0.0f;
+    float updateTime = 0.0f;
+    float farBackgroundOffset = 0.0f;
+    float nearBackgroundOffset = 0.0f;
 };
 
 Game createGame();

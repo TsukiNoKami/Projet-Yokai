@@ -256,10 +256,208 @@ void drawCrosshair(SDL_Renderer* renderer, const Game& game)
     SDL_RenderLine(renderer, x, y - 8, x, y - 3);
     SDL_RenderLine(renderer, x, y + 3, x, y + 8);
 }
+void drawLevelError(SDL_Renderer* renderer, const Game& game)
+{
+    if (game.levelErrorMessage.empty()) return;
+
+    SDL_SetRenderDrawColor(renderer, 255, 80, 80, 255);
+    SDL_RenderDebugText(renderer, 40, 430,
+        game.levelErrorMessage.c_str());
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    SDL_RenderDebugText(renderer, 40, 450,
+        "Corrigez le fichier TXT puis selectionnez JOUER.");
+}
+void drawMainMenu(SDL_Renderer* renderer, const Game& game)
+{
+    const char* options[] = {
+        "JOUER", "COMMANDES", "CREDITS", "QUITTER"
+    };
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderDebugText(renderer, 332, 150, "ROYAUME DES YOKAI");
+
+    for (int i = 0; i < 4; i++)
+    {
+        bool selected = game.selectedMenu == i;
+        float y = 250.0f + i * 40.0f;
+
+        if (selected)
+            SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
+        else
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+        SDL_RenderDebugText(renderer, 360, y, options[i]);
+
+        if (selected)
+            SDL_RenderDebugText(renderer, 340, y, ">");
+    }
+
+    SDL_SetRenderDrawColor(renderer, 150, 150, 150, 255);
+    SDL_RenderDebugText(renderer, 292, 500, "Z/S : NAVIGATION - ENTREE : OK");
+
+    drawLevelError(renderer, game);
+}
+void drawPauseMenu(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 180);
+    SDL_RenderFillRect(renderer, nullptr);
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderDebugText(renderer, 380, 200, "PAUSE");
+
+    const char* options[] = { "REPRENDRE", "MENU PRINCIPAL" };
+
+    for (int i = 0; i < 2; i++)
+    {
+        bool selected = game.selectedPause == i;
+
+        SDL_SetRenderDrawColor(renderer,
+            selected ? 0 : 255, 255, 255, 255);
+
+        SDL_RenderDebugText(renderer, 344, 280.0f + i * 40.0f, options[i]);
+
+        if (selected)
+            SDL_RenderDebugText(renderer, 324, 280.0f + i * 40.0f, ">");
+    }
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
+
+void drawControls(SDL_Renderer* renderer)
+{
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderDebugText(renderer, 364, 100, "COMMANDES");
+
+    const char* controls[] = {
+        "Z Q S D       : Deplacement",
+        "SOURIS        : Viser",
+        "CLIC GAUCHE   : Tir directionnel",
+        "ESPACE        : Tir classique",
+        "ECHAP         : Pause / Reprendre",
+        "Z / S         : Navigation menu",
+        "Q / D         : Choix amelioration",
+        "ENTREE        : Validation"
+    };
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+    for (int i = 0; i < 8; i++)
+        SDL_RenderDebugText(renderer, 250, 180.0f + i * 35.0f, controls[i]);
+
+    SDL_SetRenderDrawColor(renderer, 150, 150, 150, 255);
+    SDL_RenderDebugText(renderer, 304, 520, "ECHAP : RETOUR AU MENU");
+}
+const char* getEnemyName(EnemyType type)
+{
+    switch (type)
+    {
+    case EnemyType::Kitsune: return "KITSUNE";
+    case EnemyType::Tengu: return "TENGU";
+    case EnemyType::Oni: return "ONI";
+    case EnemyType::Orochi: return "OROCHI";
+    default: return "INCONNU";
+    }
+}
+void drawNextSpawn(SDL_Renderer* renderer, const Game& game)
+{
+    if (game.nextSpawnIndex >= game.levelData.spawns.size())
+    {
+        SDL_RenderDebugText(renderer, 20, 270, "SPAWN : TERMINE");
+        return;
+    }
+
+    const EnemySpawn& spawn = game.levelData.spawns[game.nextSpawnIndex];
+
+    SDL_RenderDebugTextFormat(renderer, 20, 270,
+        "SPAWN : %s", getEnemyName(spawn.type));
+
+    SDL_RenderDebugTextFormat(renderer, 20, 290,
+        "DISTANCE : %.1f", spawn.distance);
+
+    SDL_RenderDebugTextFormat(renderer, 20, 310,
+        "COULOIR : %d", spawn.lane);
+}
+void drawDebug(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_FRect background = { 10, 100, 280, 230 };
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
+    SDL_RenderFillRect(renderer, &background);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+    SDL_SetRenderDrawColor(renderer, 100, 255, 100, 255);
+
+    SDL_RenderDebugText(renderer, 20, 110, "DEBUG - F3");
+    SDL_RenderDebugTextFormat(renderer, 20, 130, "FPS : %.1f", game.fps);
+    SDL_RenderDebugTextFormat(renderer, 20, 150,
+        "FRAME : %.2f ms", game.frameTime);
+    SDL_RenderDebugTextFormat(renderer, 20, 170,
+        "DISTANCE : %.1f", game.distance);
+    SDL_RenderDebugTextFormat(renderer, 20, 190,
+        "ENNEMIS : %zu", game.enemies.size());
+    SDL_RenderDebugTextFormat(renderer, 20, 210,
+        "TIRS JOUEUR : %zu", game.projectiles.size());
+    SDL_RenderDebugTextFormat(renderer, 20, 230,
+        "TIRS ENNEMIS : %zu", game.enemyProjectiles.size());
+    SDL_RenderDebugTextFormat(renderer, 20, 250,
+        "UPDATE : %.3f ms", game.updateTime);
+
+    drawNextSpawn(renderer, game);
+}
+void drawFarBackground(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_SetRenderDrawColor(renderer, 25, 30, 55, 255);
+
+    for (int i = 0; i < 6; i++)
+    {
+        float x = i * 200.0f - game.farBackgroundOffset;
+
+        SDL_FRect mountain = { x, 120.0f, 140.0f, 480.0f };
+
+        SDL_RenderFillRect(renderer, &mountain);
+    }
+}
+void drawNearBackground(SDL_Renderer* renderer, const Game& game)
+{
+    SDL_SetRenderDrawColor(renderer, 40, 45, 70, 255);
+
+    for (int i = 0; i < 7; i++)
+    {
+        float x = i * 160.0f - game.nearBackgroundOffset;
+
+        SDL_FRect pillar = { x, 350.0f, 45.0f, 250.0f };
+
+        SDL_RenderFillRect(renderer, &pillar);
+    }
+}
+void drawParallax(SDL_Renderer* renderer, const Game& game)
+{
+    drawFarBackground(renderer, game);
+    drawNearBackground(renderer, game);
+}
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
     SDL_SetRenderDrawColor(renderer, 9, 11, 25, 255);
     SDL_RenderClear(renderer);
+
+    if (game.state == GameState::MainMenu)
+    {
+        drawMainMenu(renderer, game);
+        SDL_RenderPresent(renderer);
+        return;
+    }
+
+    if (game.state == GameState::Controls)
+    {
+        drawControls(renderer);
+        SDL_RenderPresent(renderer);
+        return;
+    }
+
+    drawParallax(renderer, game);
 
     renderEnemies(renderer, game);
     renderProjectiles(renderer, game);
@@ -284,5 +482,9 @@ void renderFrame(SDL_Renderer* renderer, const Game& game)
     SDL_RenderRect(renderer, &border);
     if (game.state == GameState::Playing)
         drawCrosshair(renderer, game);
+    if (game.state == GameState::Paused)
+        drawPauseMenu(renderer, game);
+    if (game.debugMode)
+        drawDebug(renderer, game);
     SDL_RenderPresent(renderer);
 }

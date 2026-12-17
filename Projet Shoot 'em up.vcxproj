@@ -22,6 +22,7 @@
     <ClCompile Include="affichage.cpp" />
     <ClCompile Include="enemy.cpp" />
     <ClCompile Include="jeu.cpp" />
+    <ClCompile Include="level.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="runApplication.cpp" />
   </ItemGroup>
@@ -29,6 +30,7 @@
     <ClInclude Include="affichage.h" />
     <ClInclude Include="enemy.h" />
     <ClInclude Include="jeu.h" />
+    <ClInclude Include="level.h" />
     <ClInclude Include="runApplication.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">

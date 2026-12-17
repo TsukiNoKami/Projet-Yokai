@@ -3,6 +3,37 @@
 #include <cmath>
 #include <cstdlib>
 
+bool loadCurrentLevel(Game& game)
+{
+    std::string filename = "levels/level"
+        + std::to_string(game.level) + ".txt";
+
+    if (!loadLevel(filename, game.levelData,
+        game.levelErrorMessage))
+    {
+        SDL_Log("%s", game.levelErrorMessage.c_str());
+        return false;
+    }
+
+    game.distance = 0.0f;
+    game.nextSpawnIndex = 0;
+    game.levelLength = game.levelData.length;
+
+    return true;
+}
+bool validateAllLevels(Game& game)
+{
+    for (int i = 1; i <= MAX_LEVELS; i++)
+    {
+        LevelData level;
+        std::string filename = "levels/level" + std::to_string(i) + ".txt";
+
+        if (!loadLevel(filename, level, game.levelErrorMessage))
+            return false;
+    }
+
+    return true;
+}
 Game createGame()
 {
     Game game{};
@@ -11,6 +42,12 @@ Game createGame()
     game.direction = ScrollDirection::Horizontal;
     game.player.rect.x = 60.0f;
     game.player.rect.y = 280.0f;
+
+    if (!validateAllLevels(game))
+        return game;
+
+    loadCurrentLevel(game);
+
     return game;
 }
 void keepPlayerInBounds(Player& player)
@@ -264,24 +301,48 @@ void spawnBoss(Game& game)
 
     game.bossSpawned = true;
 }
-void updateEnemySpawn(Game& game, float deltaTime)
+void spawnScheduledEnemy(Game& game, const EnemySpawn& spawn)
 {
-    if (game.bossSpawned)
-        return;
+    EnemyStats stats = getEnemyStats(spawn.type);
 
-    if (game.elapsedTime >= game.bossSpawnTime)
+    if (game.direction == ScrollDirection::Vertical)
     {
-        spawnBoss(game);
-        return;
+        float laneWidth = WINDOW_WIDTH / 8.0f;
+        float x = (spawn.lane + 0.5f) * laneWidth;
+        x -= stats.width / 2.0f;
+
+        x = std::clamp(x, 0.0f, WINDOW_WIDTH - stats.width);
+        spawnEnemy(game, spawn.type, x, -stats.height);
+    }
+    else
+    {
+        float laneHeight = WINDOW_HEIGHT / 8.0f;
+        float y = (spawn.lane + 0.5f) * laneHeight;
+        y -= stats.height / 2.0f;
+
+        y = std::clamp(y, 0.0f, WINDOW_HEIGHT - stats.height);
+        spawnEnemy(game, spawn.type, WINDOW_WIDTH, y);
     }
 
-    game.enemySpawnTimer += deltaTime;
+    if (spawn.type == EnemyType::Orochi)
+        game.bossSpawned = true;
+}
+void updateEnemySpawn(Game& game, float deltaTime)
+{
+    game.distance += game.levelData.scrollSpeed * deltaTime;
 
-    if (game.enemySpawnTimer >= game.enemySpawnInterval)
+    const auto& spawns = game.levelData.spawns;
+
+    while (game.nextSpawnIndex < spawns.size())
     {
-        spawnRandomEnemy(game);
+        const EnemySpawn& spawn = spawns[game.nextSpawnIndex];
 
-        game.enemySpawnTimer -= game.enemySpawnInterval;
+        if (spawn.distance > game.distance)
+            break;
+
+        spawnScheduledEnemy(game, spawn);
+
+        game.nextSpawnIndex++;
     }
 }
 void moveEnemyStraight(EnemyState& enemy,
@@ -1014,21 +1075,237 @@ void updateDifficulty(Game& game, float deltaTime)
     game.enemySpawnInterval = std::max(
         0.30f, 1.0f / game.difficulty);
 }
+void resetLevel(Game& game)
+{
+    game.enemies.clear();
+    game.projectiles.clear();
+    game.enemyProjectiles.clear();
+
+    game.distance = 0.0f;
+    game.elapsedTime = 0.0f;
+    game.nextSpawnIndex = 0;
+    game.enemySpawnTimer = 0.0f;
+
+    game.bossSpawned = false;
+    game.bossDefeated = false;
+}
+void configureLevel(Game& game)
+{
+    game.direction = ScrollDirection::Horizontal;
+}
+void resetPlayerPosition(Game& game)
+{
+    game.player.rect.x = 60.0f;
+    game.player.rect.y = 280.0f;
+}
+void startNextLevel(Game& game)
+{
+    game.level++;
+
+    resetLevel(game);
+    configureLevel(game);
+    resetPlayerPosition(game);
+
+    if (!loadCurrentLevel(game))
+    {
+        game.state = GameState::MainMenu;
+        return;
+    }
+
+    game.player.invulnerabilityTimer = 2.0f;
+    game.player.shootCooldown = 0.0f;
+}
+bool isLevelFinished(const Game& game)
+{
+    return game.distance >= game.levelLength
+        && game.nextSpawnIndex >= game.levelData.spawns.size()
+        && game.enemies.empty();
+}
 void checkVictory(Game& game)
 {
-    if (game.bossDefeated)
+    if (!isLevelFinished(game)) return;
+
+    if (game.level < MAX_LEVELS)
     {
-        game.state = GameState::Victory;
+        startNextLevel(game);
+        return;
     }
+
+    if (!game.bossDefeated) return;
+
+    game.projectiles.clear();
+    game.enemyProjectiles.clear();
+    game.state = GameState::Victory;
+}
+void selectMainMenuOption(Game& game)
+{
+    switch (game.selectedMenu)
+    {
+    case 0:
+        game = createGame();
+
+        if (game.levelErrorMessage.empty())
+            game.state = GameState::Playing;
+        break;
+
+    case 1:
+        game.state = GameState::Controls;
+        break;
+
+    case 2:
+        game.state = GameState::Credits;
+        break;
+
+    case 3:
+        game.quitRequested = true;
+        break;
+    }
+
+    game.menuKeyPressed = true;
+}
+void updateMainMenu(Game& game)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    bool up = keys[SDL_SCANCODE_W];
+    bool down = keys[SDL_SCANCODE_S];
+    bool confirm = keys[SDL_SCANCODE_RETURN];
+
+    if (!up && !down && !confirm)
+    {
+        game.menuKeyPressed = false;
+        return;
+    }
+
+    if (game.menuKeyPressed) return;
+
+    game.menuKeyPressed = true;
+
+    if (up)
+        game.selectedMenu = (game.selectedMenu + 3) % 4;
+    else if (down)
+        game.selectedMenu = (game.selectedMenu + 1) % 4;
+    else if (confirm)
+        selectMainMenuOption(game);
+}
+void updateInformationScreen(Game& game)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    if (keys[SDL_SCANCODE_ESCAPE])
+    {
+        game.state = GameState::MainMenu;
+        game.menuKeyPressed = true;
+    }
+}
+bool isEscapePressed(Game& game)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    bool pressed = keys[SDL_SCANCODE_ESCAPE];
+    bool triggered = pressed && !game.escapeKeyPressed;
+
+    game.escapeKeyPressed = pressed;
+    return triggered;
+}
+void togglePause(Game& game)
+{
+    if (!isEscapePressed(game)) return;
+
+    switch (game.state)
+    {
+    case GameState::Playing:
+        game.state = GameState::Paused;
+        game.selectedPause = 0;
+        game.menuKeyPressed = true;
+        break;
+
+    case GameState::Paused:
+        game.state = GameState::Playing;
+        break;
+
+    default:
+        break;
+    }
+}
+void updatePauseMenu(Game& game)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    bool up = keys[SDL_SCANCODE_W];
+    bool down = keys[SDL_SCANCODE_S];
+    bool confirm = keys[SDL_SCANCODE_RETURN];
+
+    if (!up && !down && !confirm)
+    {
+        game.menuKeyPressed = false;
+        return;
+    }
+
+    if (game.menuKeyPressed) return;
+
+    game.menuKeyPressed = true;
+
+    if (up || down)
+        game.selectedPause = 1 - game.selectedPause;
+    else if (confirm)
+        game.state = game.selectedPause == 0
+        ? GameState::Playing : GameState::MainMenu;
+}
+void updateDebug(Game& game, float deltaTime)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    bool pressed = keys[SDL_SCANCODE_F3];
+
+    if (pressed && !game.debugKeyPressed)
+        game.debugMode = !game.debugMode;
+
+    game.debugKeyPressed = pressed;
+    game.frameTime = deltaTime * 1000.0f;
+    game.fps = deltaTime > 0.0f ? 1.0f / deltaTime : 0.0f;
+}
+void updateParallax(Game& game, float deltaTime)
+{
+    float speed = game.levelData.scrollSpeed;
+
+    game.farBackgroundOffset += speed * 0.2f * deltaTime;
+    game.nearBackgroundOffset += speed * 0.6f * deltaTime;
+
+    game.farBackgroundOffset = std::fmod(
+        game.farBackgroundOffset, 200.0f);
+
+    game.nearBackgroundOffset = std::fmod(
+        game.nearBackgroundOffset, 160.0f);
 }
 void updateGame(Game& game, float deltaTime)
 {
+    updateDebug(game, deltaTime);
+    togglePause(game);
+
+    switch (game.state)
+    {
+    case GameState::MainMenu:
+        updateMainMenu(game);
+        return;
+
+    case GameState::Controls:
+    case GameState::Credits:
+        updateInformationScreen(game);
+        return;
+    case GameState::Paused:
+        updatePauseMenu(game);
+        return;
+
+    default:
+        break;
+    }
     if (game.state == GameState::UpgradeSelection)
     {
         updateUpgradeSelection(game);
         return;
     }
     if (game.state != GameState::Playing) return;
+    updateParallax(game, deltaTime);
     updateDifficulty(game, deltaTime);
     updateInvulnerability(game.player, deltaTime);
     movePlayer(game.player, deltaTime);
@@ -1039,9 +1316,11 @@ void updateGame(Game& game, float deltaTime)
     checkProjectileCollisions(game);
     removeDestroyedProjectiles(game);
     removeDeadEnemies(game);
-    checkVictory(game);
-    if (game.state == GameState::Victory) return;
     removeOutsideEnemies(game);
+    int previousLevel = game.level;
+    checkVictory(game);
+    if (game.state != GameState::Playing
+        || game.level != previousLevel) return;
     updateEnemyShooting(game, deltaTime);
     updateEnemyProjectiles(game, deltaTime);
     checkPlayerCollisions(game);

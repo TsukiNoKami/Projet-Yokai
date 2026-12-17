@@ -25,14 +25,22 @@ void updateMouse(Game& game, SDL_Renderer* renderer)
 void runGameLoop(SDL_Renderer* renderer)
 {
     Game game = createGame();
-    Uint64 previousTime = SDL_GetTicks();
-    while (processEvents())
+    Uint64 previousTime = SDL_GetTicksNS();
+
+    while (!game.quitRequested && processEvents())
     {
-        Uint64 currentTime = SDL_GetTicks();
-        float deltaTime = (currentTime - previousTime) / 1000.0f;
+        Uint64 currentTime = SDL_GetTicksNS();
+        float deltaTime = (currentTime - previousTime) / 1000000000.0f;
         previousTime = currentTime;
+
         updateMouse(game, renderer);
+
+        Uint64 updateStart = SDL_GetTicksNS();
+
         updateGame(game, deltaTime);
+
+        game.updateTime = (SDL_GetTicksNS() - updateStart) / 1000000.0f;
+
         renderFrame(renderer, game);
     }
 }
