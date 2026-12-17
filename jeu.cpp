@@ -8,6 +8,9 @@ Game createGame()
     Game game{};
     game.player.rect = {380.0f, 500.0f, 40.0f, 40.0f};
     game.player.speed = 300.0f;
+    game.direction = ScrollDirection::Horizontal;
+    game.player.rect.x = 60.0f;
+    game.player.rect.y = 280.0f;
     return game;
 }
 void keepPlayerInBounds(Player& player)
@@ -32,38 +35,68 @@ void movePlayer(Player& player, float deltaTime)
     }
     keepPlayerInBounds(player);
 }
+float getPlayerAimAngle(const Game& game)
+{
+    const Player& player = game.player;
+
+    if (game.mouseShooting)
+    {
+        float x = game.mouseX
+            - (player.rect.x + player.rect.w / 2.0f);
+
+        float y = game.mouseY
+            - (player.rect.y + player.rect.h / 2.0f);
+
+        if (x != 0.0f || y != 0.0f)
+            return std::atan2(y, x);
+    }
+
+    if (game.direction == ScrollDirection::Vertical)
+        return -1.5707963f;
+
+    return 0.0f;
+}
 Projectile createProjectile(const Game& game)
 {
     const Player& player = game.player;
     Projectile projectile{};
+
+    float angle = getPlayerAimAngle(game);
+
+    float x = player.rect.x + player.rect.w / 2.0f;
+    float y = player.rect.y + player.rect.h / 2.0f;
+
+    projectile.rect = {
+        x - 4.0f + std::cos(angle) * 24.0f,
+        y - 4.0f + std::sin(angle) * 24.0f,
+        8.0f,
+        8.0f
+    };
+
+    projectile.velocityX = std::cos(angle)
+        * player.projectileSpeed;
+
+    projectile.velocityY = std::sin(angle)
+        * player.projectileSpeed;
+
     projectile.damage = player.damage;
-    if (game.direction == ScrollDirection::Vertical)
-    {
-        projectile.rect = {player.rect.x + player.rect.w / 2.0f - 3.0f,
-            player.rect.y - 16.0f, 6.0f, 16.0f};
-        projectile.velocityY = -player.projectileSpeed;
-    }
-    else
-    {
-        projectile.rect = {player.rect.x + player.rect.w,
-            player.rect.y + player.rect.h / 2.0f - 3.0f, 16.0f, 6.0f};
-        projectile.velocityX = player.projectileSpeed;
-    }
+
     return projectile;
 }
 void firePlayerProjectiles(Game& game)
 {
     int count = game.player.multishot;
+    float angle = getPlayerAimAngle(game);
 
     for (int i = 0; i < count; i++)
     {
         Projectile projectile = createProjectile(game);
-        float offset = (i - (count - 1) / 2.0f) * 12.0f;
 
-        if (game.direction == ScrollDirection::Vertical)
-            projectile.rect.x += offset;
-        else
-            projectile.rect.y += offset;
+        float offset = (i - (count - 1) / 2.0f)
+            * 12.0f;
+
+        projectile.rect.x += -std::sin(angle) * offset;
+        projectile.rect.y += std::cos(angle) * offset;
 
         game.projectiles.push_back(projectile);
     }
@@ -73,7 +106,7 @@ void updateShooting(Game& game, float deltaTime)
     Player& player = game.player;
     const bool* keys = SDL_GetKeyboardState(nullptr);
     player.shootCooldown -= deltaTime;
-    if (!keys[SDL_SCANCODE_SPACE])
+    if (!keys[SDL_SCANCODE_SPACE] && !game.mouseShooting)
     {
         player.shootCooldown = std::max(0.0f, player.shootCooldown);
         return;
@@ -145,22 +178,37 @@ bool isOniSlotFree(const Game& game, float position)
 
     return true;
 }
-
 bool spawnOni(Game& game)
 {
-    float slots[] = { 120.0f, 370.0f, 620.0f };
+    float verticalSlots[] = { 120.0f, 370.0f, 620.0f };
+    float horizontalSlots[] = { 70.0f, 270.0f, 470.0f };
 
-    for (float position : slots)
+    bool vertical = game.direction == ScrollDirection::Vertical;
+
+    const float* slots = vertical
+        ? verticalSlots : horizontalSlots;
+
+    EnemyStats stats = getEnemyStats(EnemyType::Oni);
+
+    for (int i = 0; i < 3; i++)
     {
-        if (isOniSlotFree(game, position))
-        {
-            EnemyStats stats = getEnemyStats(EnemyType::Oni);
+        float position = slots[i];
 
+        if (!isOniSlotFree(game, position))
+            continue;
+
+        if (vertical)
+        {
             spawnEnemy(game, EnemyType::Oni,
                 position, -stats.height);
-
-            return true;
         }
+        else
+        {
+            spawnEnemy(game, EnemyType::Oni,
+                WINDOW_WIDTH, position);
+        }
+
+        return true;
     }
 
     return false;
@@ -169,8 +217,7 @@ void spawnRandomEnemy(Game& game)
 {
     EnemyType type = getRandomEnemyType();
 
-    if (type == EnemyType::Oni &&
-        game.direction == ScrollDirection::Vertical)
+    if (type == EnemyType::Oni)
     {
         if (spawnOni(game))
             return;
@@ -202,9 +249,18 @@ void spawnBoss(Game& game)
 
     EnemyStats stats = getEnemyStats(EnemyType::Orochi);
 
-    float x = (WINDOW_WIDTH - stats.width) / 2.0f;
+    if (game.direction == ScrollDirection::Vertical)
+    {
+        float x = (WINDOW_WIDTH - stats.width) / 2.0f;
 
-    spawnEnemy(game, EnemyType::Orochi, x, -stats.height);
+        spawnEnemy(game, EnemyType::Orochi, x, -stats.height);
+    }
+    else
+    {
+        float y = (WINDOW_HEIGHT - stats.height) / 2.0f;
+
+        spawnEnemy(game, EnemyType::Orochi, WINDOW_WIDTH, y);
+    }
 
     game.bossSpawned = true;
 }
@@ -271,11 +327,21 @@ void moveOni(EnemyState& enemy, ScrollDirection direction,
             enemy.rect.x - enemy.speed * deltaTime, targetX);
     }
 }
-
-void moveOrochi(EnemyState& enemy, float deltaTime)
+void moveOrochi(EnemyState& enemy,
+    ScrollDirection direction, float deltaTime)
 {
-    enemy.rect.y = std::min(
-        enemy.rect.y + enemy.speed * deltaTime, 60.0f);
+    if (direction == ScrollDirection::Vertical)
+    {
+        enemy.rect.y = std::min(
+            enemy.rect.y + enemy.speed * deltaTime, 60.0f);
+    }
+    else
+    {
+        float targetX = WINDOW_WIDTH - enemy.rect.w - 60.0f;
+
+        enemy.rect.x = std::max(
+            enemy.rect.x - enemy.speed * deltaTime, targetX);
+    }
 }
 void updateEnemies(Game& game, float deltaTime)
 {
@@ -294,7 +360,7 @@ void updateEnemies(Game& game, float deltaTime)
             break;
 
         case EnemyType::Orochi:
-            moveOrochi(enemy, deltaTime);
+            moveOrochi(enemy, game.direction, deltaTime);
             break;
 
         default:
@@ -627,11 +693,22 @@ void updateOrochiPhaseThree(Game& game, EnemyState& enemy,
 
     updateOniBurst(game, enemy, deltaTime);
 }
+bool isOrochiInPosition(const Game& game,
+    const EnemyState& enemy)
+{
+    if (game.direction == ScrollDirection::Vertical)
+    {
+        return enemy.rect.y >= 60.0f;
+    }
 
+    float targetX = WINDOW_WIDTH - enemy.rect.w - 60.0f;
+
+    return enemy.rect.x <= targetX;
+}
 void updateOrochiShooting(Game& game, EnemyState& enemy,
     float deltaTime)
 {
-    if (enemy.rect.y < 60.0f)
+    if (!isOrochiInPosition(game, enemy))
         return;
 
     enemy.spiralTimer += deltaTime;

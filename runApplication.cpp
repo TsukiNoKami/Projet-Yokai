@@ -11,6 +11,17 @@ bool processEvents()
     }
     return true;
 }
+void updateMouse(Game& game, SDL_Renderer* renderer)
+{
+    float x, y;
+
+    SDL_MouseButtonFlags buttons = SDL_GetMouseState(&x, &y);
+
+    SDL_RenderCoordinatesFromWindow(
+        renderer, x, y, &game.mouseX, &game.mouseY);
+
+    game.mouseShooting = (buttons & SDL_BUTTON_LMASK) != 0;
+}
 void runGameLoop(SDL_Renderer* renderer)
 {
     Game game = createGame();
@@ -20,6 +31,7 @@ void runGameLoop(SDL_Renderer* renderer)
         Uint64 currentTime = SDL_GetTicks();
         float deltaTime = (currentTime - previousTime) / 1000.0f;
         previousTime = currentTime;
+        updateMouse(game, renderer);
         updateGame(game, deltaTime);
         renderFrame(renderer, game);
     }
@@ -34,12 +46,19 @@ int runApplication()
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     if (!SDL_CreateWindowAndRenderer("Royaume des Yokai",
-        WINDOW_WIDTH, WINDOW_HEIGHT, 0, &window, &renderer))
+        WINDOW_WIDTH, WINDOW_HEIGHT, SDL_WINDOW_FULLSCREEN,
+        &window, &renderer))
     {
         SDL_Log("%s", SDL_GetError());
         SDL_Quit();
         return 1;
     }
+    SDL_SetRenderLogicalPresentation(
+        renderer,
+        WINDOW_WIDTH,
+        WINDOW_HEIGHT,
+        SDL_LOGICAL_PRESENTATION_LETTERBOX
+    );
     SDL_SetRenderVSync(renderer, 1);
     runGameLoop(renderer);
     SDL_DestroyRenderer(renderer);

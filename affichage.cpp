@@ -240,6 +240,22 @@ void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
         break;
     }
 }
+void drawCrosshair(SDL_Renderer* renderer, const Game& game)
+{
+    float x = game.mouseX;
+    float y = game.mouseY;
+
+    if (x < 0 || x > WINDOW_WIDTH ||
+        y < 0 || y > WINDOW_HEIGHT)
+        return;
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+    SDL_RenderLine(renderer, x - 8, y, x - 3, y);
+    SDL_RenderLine(renderer, x + 3, y, x + 8, y);
+    SDL_RenderLine(renderer, x, y - 8, x, y - 3);
+    SDL_RenderLine(renderer, x, y + 3, x, y + 8);
+}
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
     SDL_SetRenderDrawColor(renderer, 9, 11, 25, 255);
@@ -257,5 +273,16 @@ void renderFrame(SDL_Renderer* renderer, const Game& game)
     }
 
     drawBossHealthBar(renderer, game);
+    SDL_FRect border = {
+    1.0f,
+    1.0f,
+    WINDOW_WIDTH - 2.0f,
+    WINDOW_HEIGHT - 2.0f
+    };
+
+    SDL_SetRenderDrawColor(renderer, 100, 100, 100, 255);
+    SDL_RenderRect(renderer, &border);
+    if (game.state == GameState::Playing)
+        drawCrosshair(renderer, game);
     SDL_RenderPresent(renderer);
 }

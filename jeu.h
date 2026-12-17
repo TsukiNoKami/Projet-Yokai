@@ -10,6 +10,7 @@ enum class ScrollDirection { Vertical, Horizontal };
 enum class Rarity { Common, Uncommon, Rare, Epic, Legendary };
 enum class UpgradeType { Damage, AttackSpeed, MovementSpeed, MaxHealth, Multishot };
 struct Upgrade { UpgradeType type; Rarity rarity; float value; };
+constexpr int MAX_LEVELS = 3;
 struct Projectile
 {
     SDL_FRect rect;
@@ -60,6 +61,9 @@ struct Game
     bool bossSpawned = false;
     bool bossDefeated = false;
     float bossSpawnTime = 60.0f;
+    float mouseX = 0.0f;
+    float mouseY = 0.0f;
+    bool mouseShooting = false;
 };
 
 Game createGame();
