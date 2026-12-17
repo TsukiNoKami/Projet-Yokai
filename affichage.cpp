@@ -214,6 +214,39 @@ void drawUpgradeSelection(SDL_Renderer* renderer, const Game& game)
     SDL_RenderDebugText(renderer, 250, 470, "Q / D : NAVIGATION");
     SDL_RenderDebugText(renderer, 250, 490, "ENTREE : VALIDER");
 }
+SDL_Color getOrochiPhaseColor(const EnemyState& enemy)
+{
+    switch (getOrochiPhase(enemy))
+    {
+    case 1: return { 255, 220, 60, 255 };
+    case 2: return { 255, 140, 30, 255 };
+    case 3: return { 255, 40, 40, 255 };
+    default: return { 255, 255, 255, 255 };
+    }
+}
+void drawOrochiWarning(SDL_Renderer* renderer, const EnemyState& enemy)
+{
+    if (!enemy.attackWarning)
+        return;
+
+    SDL_Color color = getOrochiPhaseColor(enemy);
+
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
+
+    for (int i = 1; i <= 3; i++)
+    {
+        float offset = i * 4.0f;
+
+        SDL_FRect aura = {
+            enemy.rect.x - offset,
+            enemy.rect.y - offset,
+            enemy.rect.w + offset * 2.0f,
+            enemy.rect.h + offset * 2.0f
+        };
+
+        SDL_RenderRect(renderer, &aura);
+    }
+}
 void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
 {
     for (const EnemyState& enemy : game.enemies)
@@ -221,7 +254,8 @@ void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
         if (enemy.type != EnemyType::Orochi)
             continue;
 
-        float ratio = enemy.health / enemy.maxHealth;
+        float ratio = static_cast<float>(enemy.health) / enemy.maxHealth;
+        SDL_Color color = getOrochiPhaseColor(enemy);
 
         SDL_FRect background = { 200.0f, 65.0f, 400.0f, 18.0f };
         SDL_FRect healthBar = { 200.0f, 65.0f, 400.0f * ratio, 18.0f };
@@ -229,14 +263,17 @@ void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
         SDL_SetRenderDrawColor(renderer, 50, 20, 20, 255);
         SDL_RenderFillRect(renderer, &background);
 
-        SDL_SetRenderDrawColor(renderer, 220, 40, 40, 255);
+        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
         SDL_RenderFillRect(renderer, &healthBar);
 
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         SDL_RenderRect(renderer, &background);
-
         SDL_RenderDebugText(renderer, 376.0f, 50.0f, "OROCHI");
 
+        SDL_RenderDebugTextFormat(renderer, 610.0f, 70.0f,
+            "PHASE %d", getOrochiPhase(enemy));
+
+        drawOrochiWarning(renderer, enemy);
         break;
     }
 }
@@ -438,6 +475,53 @@ void drawParallax(SDL_Renderer* renderer, const Game& game)
     drawFarBackground(renderer, game);
     drawNearBackground(renderer, game);
 }
+void drawEndTitle(SDL_Renderer* renderer, const Game& game)
+{
+    bool victory = game.state == GameState::Victory;
+
+    if (victory)
+        SDL_SetRenderDrawColor(renderer, 80, 255, 150, 255);
+    else
+        SDL_SetRenderDrawColor(renderer, 255, 70, 70, 255);
+
+    SDL_RenderDebugText(renderer, 368, 150,
+        victory ? "VICTOIRE" : "DEFAITE");
+
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+    SDL_RenderDebugTextFormat(renderer, 344, 200,
+        "Score final : %d", game.score);
+}
+void drawEndOptions(SDL_Renderer* renderer, const Game& game)
+{
+    const char* options[] = {
+        "Rejouer",
+        "Menu principal"
+    };
+
+    for (int i = 0; i < 2; i++)
+    {
+        bool selected = game.selectedEndMenu == i;
+
+        if (selected)
+            SDL_SetRenderDrawColor(renderer, 0, 255, 255, 255);
+        else
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+
+        SDL_RenderDebugText(renderer, 340,
+            300.0f + i * 40.0f, options[i]);
+    }
+}
+void drawEndMenu(SDL_Renderer* renderer, const Game& game)
+{
+    drawEndTitle(renderer, game);
+    drawEndOptions(renderer, game);
+
+    SDL_SetRenderDrawColor(renderer, 150, 150, 150, 255);
+
+    SDL_RenderDebugText(renderer, 288, 500,
+        "Z/S : Naviguer | Entree : Valider");
+}
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
     SDL_SetRenderDrawColor(renderer, 9, 11, 25, 255);
@@ -457,8 +541,15 @@ void renderFrame(SDL_Renderer* renderer, const Game& game)
         return;
     }
 
-    drawParallax(renderer, game);
+    if (game.state == GameState::Victory ||
+        game.state == GameState::GameOver)
+    {
+        drawEndMenu(renderer, game);
+        SDL_RenderPresent(renderer);
+        return;
+    }
 
+    drawParallax(renderer, game);
     renderEnemies(renderer, game);
     renderProjectiles(renderer, game);
     renderEnemyProjectiles(renderer, game);

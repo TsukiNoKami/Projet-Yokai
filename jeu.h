@@ -79,7 +79,9 @@ struct Game
     float updateTime = 0.0f;
     float farBackgroundOffset = 0.0f;
     float nearBackgroundOffset = 0.0f;
+    int selectedEndMenu = 0;
 };
 
 Game createGame();
 void updateGame(Game& game, float deltaTime);
+int getOrochiPhase(const EnemyState& enemy);

@@ -616,19 +616,21 @@ void updateOniBurst(Game& game, EnemyState& enemy,
         if (enemy.shootTimer < 2.0f)
             return;
 
+        enemy.shootTimer -= 2.0f;
         enemy.burstShotsRemaining = 3;
-        enemy.burstTimer = 0.0f;
-        enemy.shootTimer = 0.0f;
+        enemy.burstTimer = -enemy.shootTimer;
+    }
+    else
+    {
+        enemy.burstTimer -= deltaTime;
     }
 
-    enemy.burstTimer -= deltaTime;
-
-    if (enemy.burstTimer <= 0.0f)
+    while (enemy.burstShotsRemaining > 0
+        && enemy.burstTimer <= 0.0f)
     {
         fireAimedPattern(game, enemy);
-
         enemy.burstShotsRemaining--;
-        enemy.burstTimer = 0.15f;
+        enemy.burstTimer += 0.15f;
     }
 }
 void fireSinusoidalPattern(Game& game, const EnemyState& enemy)
@@ -706,51 +708,119 @@ void fireSpiralPattern(Game& game, EnemyState& enemy)
         enemy.spiralAngle -= 2.0f * PI;
     }
 }
+void fireChaosPattern(Game& game, EnemyState& enemy)
+{
+    constexpr float PI = 3.14159265f;
+    constexpr int PROJECTILE_COUNT = 24;
+    constexpr int GAP_SIZE = 4;
+
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    for (int i = GAP_SIZE; i < PROJECTILE_COUNT; i++)
+    {
+        float angle = enemy.specialAttackAngle
+            + i * (2.0f * PI / PROJECTILE_COUNT);
+
+        fireEnemyProjectile(game, x, y, angle, 180.0f);
+    }
+
+    enemy.specialAttackAngle += PI / 24.0f;
+}
+void startChaosAttack(Game& game, EnemyState& enemy)
+{
+    constexpr float PI = 3.14159265f;
+    game.enemyProjectiles.clear();
+
+    enemy.specialAttackUsed = true;
+    enemy.specialAttackActive = true;
+    enemy.specialAttackTimer = 1.0f;
+    enemy.specialWavesRemaining = 5;
+    enemy.specialAttackAngle = getAngleToPlayer(game, enemy)
+        - PI / 8.0f;
+
+    enemy.attackWarning = true;
+    enemy.shootTimer = 0.0f;
+    enemy.spiralTimer = 0.0f;
+}
+void updateChaosAttack(Game& game, EnemyState& enemy,
+    float deltaTime)
+{
+    enemy.specialAttackTimer -= deltaTime;
+
+    while (enemy.specialAttackTimer <= 0.0f
+        && enemy.specialWavesRemaining > 0)
+    {
+        enemy.attackWarning = false;
+
+        fireChaosPattern(game, enemy);
+
+        enemy.specialWavesRemaining--;
+        enemy.specialAttackTimer += 0.25f;
+    }
+
+    if (enemy.specialWavesRemaining == 0)
+    {
+        enemy.specialAttackActive = false;
+        enemy.shootTimer = 0.0f;
+        enemy.spiralTimer = 0.0f;
+    }
+}
 int getOrochiPhase(const EnemyState& enemy)
 {
-    float ratio = enemy.health / enemy.maxHealth;
+    float ratio = static_cast<float>(enemy.health) / enemy.maxHealth;
 
-    if (ratio > 0.70f)
+    if (ratio > 0.50f)
         return 1;
 
-    if (ratio > 0.30f)
+    if (ratio > 0.25f)
         return 2;
 
     return 3;
 }
-
+bool shouldStartChaosAttack(const EnemyState& enemy)
+{
+    return !enemy.specialAttackUsed
+        && getOrochiPhase(enemy) >= 2;
+}
 void updateOrochiPhaseOne(Game& game, EnemyState& enemy)
 {
-    if (enemy.shootTimer >= 1.5f)
+    enemy.spiralTimer = 0.0f;
+
+    while (enemy.shootTimer >= 1.5f)
     {
         fireCircularPattern(game, enemy);
-        enemy.shootTimer = 0.0f;
+        enemy.shootTimer -= 1.5f;
     }
-}
 
+    enemy.attackWarning = enemy.shootTimer >= 1.0f;
+}
 void updateOrochiPhaseTwo(Game& game, EnemyState& enemy)
 {
-    if (enemy.spiralTimer >= 0.18f)
+    while (enemy.spiralTimer >= 0.18f)
     {
         fireSpiralPattern(game, enemy);
-        enemy.spiralTimer = 0.0f;
+        enemy.spiralTimer -= 0.18f;
     }
 
-    if (enemy.shootTimer >= 3.0f)
+    while (enemy.shootTimer >= 3.0f)
     {
         fireCircularPattern(game, enemy);
-        enemy.shootTimer = 0.0f;
+        enemy.shootTimer -= 3.0f;
     }
-}
 
+    enemy.attackWarning = enemy.shootTimer >= 2.5f;
+}
 void updateOrochiPhaseThree(Game& game, EnemyState& enemy,
     float deltaTime)
 {
-    if (enemy.spiralTimer >= 0.10f)
+    while (enemy.spiralTimer >= 0.10f)
     {
         fireSpiralPattern(game, enemy);
-        enemy.spiralTimer = 0.0f;
+        enemy.spiralTimer -= 0.10f;
     }
+
+    enemy.attackWarning = false;
 
     updateOniBurst(game, enemy, deltaTime);
 }
@@ -766,10 +836,33 @@ bool isOrochiInPosition(const Game& game,
 
     return enemy.rect.x <= targetX;
 }
+bool handleChaosAttack(Game& game, EnemyState& enemy,
+    float deltaTime)
+{
+    if (shouldStartChaosAttack(enemy))
+    {
+        startChaosAttack(game, enemy);
+        return true;
+    }
+
+    if (!enemy.specialAttackActive)
+        return false;
+
+    updateChaosAttack(game, enemy, deltaTime);
+
+    return true;
+}
 void updateOrochiShooting(Game& game, EnemyState& enemy,
     float deltaTime)
 {
     if (!isOrochiInPosition(game, enemy))
+    {
+        enemy.shootTimer = 0.0f;
+        enemy.spiralTimer = 0.0f;
+        return;
+    }
+
+    if (handleChaosAttack(game, enemy, deltaTime))
         return;
 
     enemy.spiralTimer += deltaTime;
@@ -779,14 +872,28 @@ void updateOrochiShooting(Game& game, EnemyState& enemy,
     case 1:
         updateOrochiPhaseOne(game, enemy);
         break;
-
     case 2:
         updateOrochiPhaseTwo(game, enemy);
         break;
-
     case 3:
         updateOrochiPhaseThree(game, enemy, deltaTime);
         break;
+    }
+}
+void updateKitsuneShooting(Game& game, EnemyState& enemy)
+{
+    while (enemy.shootTimer >= 3.0f)
+    {
+        fireFanPattern(game, enemy);
+        enemy.shootTimer -= 3.0f;
+    }
+}
+void updateTenguShooting(Game& game, EnemyState& enemy)
+{
+    while (enemy.shootTimer >= 1.8f)
+    {
+        fireSinusoidalPattern(game, enemy);
+        enemy.shootTimer -= 1.8f;
     }
 }
 void updateEnemyShooting(Game& game, float deltaTime)
@@ -798,34 +905,16 @@ void updateEnemyShooting(Game& game, float deltaTime)
         switch (enemy.type)
         {
         case EnemyType::Kitsune:
-
-            if (enemy.shootTimer >= 3.0f)
-            {
-                fireFanPattern(game, enemy);
-                enemy.shootTimer = 0.0f;
-            }
+            updateKitsuneShooting(game, enemy);
             break;
-
         case EnemyType::Oni:
-
             updateOniBurst(game, enemy, deltaTime);
             break;
-
         case EnemyType::Tengu:
-
-            if (enemy.shootTimer >= 1.8f)
-            {
-                fireSinusoidalPattern(game, enemy);
-                enemy.shootTimer = 0.0f;
-            }
+            updateTenguShooting(game, enemy);
             break;
-
         case EnemyType::Orochi:
-
             updateOrochiShooting(game, enemy, deltaTime);
-            break;
-
-        default:
             break;
         }
     }
@@ -1277,6 +1366,51 @@ void updateParallax(Game& game, float deltaTime)
     game.nearBackgroundOffset = std::fmod(
         game.nearBackgroundOffset, 160.0f);
 }
+void selectEndMenuOption(Game& game)
+{
+    switch (game.selectedEndMenu)
+    {
+    case 0:
+        game = createGame();
+
+        if (game.levelErrorMessage.empty())
+            game.state = GameState::Playing;
+
+        break;
+
+    case 1:
+        game.state = GameState::MainMenu;
+        game.selectedMenu = 0;
+        break;
+    }
+
+    game.menuKeyPressed = true;
+}
+void updateEndMenu(Game& game)
+{
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    bool up = keys[SDL_SCANCODE_W];
+    bool down = keys[SDL_SCANCODE_S];
+    bool confirm = keys[SDL_SCANCODE_RETURN];
+
+    if (!up && !down && !confirm)
+    {
+        game.menuKeyPressed = false;
+        return;
+    }
+
+    if (game.menuKeyPressed)
+        return;
+
+    game.menuKeyPressed = true;
+
+    if (up || down)
+        game.selectedEndMenu = 1 - game.selectedEndMenu;
+
+    if (confirm)
+        selectEndMenuOption(game);
+}
 void updateGame(Game& game, float deltaTime)
 {
     updateDebug(game, deltaTime);
@@ -1294,6 +1428,10 @@ void updateGame(Game& game, float deltaTime)
         return;
     case GameState::Paused:
         updatePauseMenu(game);
+        return;
+    case GameState::Victory:
+    case GameState::GameOver:
+        updateEndMenu(game);
         return;
 
     default:
@@ -1317,15 +1455,19 @@ void updateGame(Game& game, float deltaTime)
     removeDestroyedProjectiles(game);
     removeDeadEnemies(game);
     removeOutsideEnemies(game);
-    int previousLevel = game.level;
-    checkVictory(game);
-    if (game.state != GameState::Playing
-        || game.level != previousLevel) return;
     updateEnemyShooting(game, deltaTime);
     updateEnemyProjectiles(game, deltaTime);
     checkPlayerCollisions(game);
-    if (game.state == GameState::GameOver) return;
+    if (game.state == GameState::GameOver)
+        return;
     checkEnemyProjectileCollisions(game);
     removeDestroyedEnemyProjectiles(game);
+    if (game.state == GameState::GameOver)
+        return;
+    int previousLevel = game.level;
+    checkVictory(game);
+    if (game.state != GameState::Playing ||
+        game.level != previousLevel)
+        return;
     checkLevelUp(game);
 }
