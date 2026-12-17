@@ -214,6 +214,32 @@ void drawUpgradeSelection(SDL_Renderer* renderer, const Game& game)
     SDL_RenderDebugText(renderer, 250, 470, "Q / D : NAVIGATION");
     SDL_RenderDebugText(renderer, 250, 490, "ENTREE : VALIDER");
 }
+void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
+{
+    for (const EnemyState& enemy : game.enemies)
+    {
+        if (enemy.type != EnemyType::Orochi)
+            continue;
+
+        float ratio = enemy.health / enemy.maxHealth;
+
+        SDL_FRect background = { 200.0f, 65.0f, 400.0f, 18.0f };
+        SDL_FRect healthBar = { 200.0f, 65.0f, 400.0f * ratio, 18.0f };
+
+        SDL_SetRenderDrawColor(renderer, 50, 20, 20, 255);
+        SDL_RenderFillRect(renderer, &background);
+
+        SDL_SetRenderDrawColor(renderer, 220, 40, 40, 255);
+        SDL_RenderFillRect(renderer, &healthBar);
+
+        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+        SDL_RenderRect(renderer, &background);
+
+        SDL_RenderDebugText(renderer, 376.0f, 50.0f, "OROCHI");
+
+        break;
+    }
+}
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
     SDL_SetRenderDrawColor(renderer, 9, 11, 25, 255);
@@ -230,5 +256,6 @@ void renderFrame(SDL_Renderer* renderer, const Game& game)
         drawUpgradeSelection(renderer, game);
     }
 
+    drawBossHealthBar(renderer, game);
     SDL_RenderPresent(renderer);
 }

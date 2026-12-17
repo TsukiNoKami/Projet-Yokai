@@ -132,9 +132,52 @@ EnemyType getRandomEnemyType()
 
     return EnemyType::Oni;
 }
+bool isOniSlotFree(const Game& game, float position)
+{
+    for (const EnemyState& enemy : game.enemies)
+    {
+        if (enemy.type == EnemyType::Oni &&
+            std::abs(enemy.spawnPosition - position) < 1.0f)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool spawnOni(Game& game)
+{
+    float slots[] = { 120.0f, 370.0f, 620.0f };
+
+    for (float position : slots)
+    {
+        if (isOniSlotFree(game, position))
+        {
+            EnemyStats stats = getEnemyStats(EnemyType::Oni);
+
+            spawnEnemy(game, EnemyType::Oni,
+                position, -stats.height);
+
+            return true;
+        }
+    }
+
+    return false;
+}
 void spawnRandomEnemy(Game& game)
 {
     EnemyType type = getRandomEnemyType();
+
+    if (type == EnemyType::Oni &&
+        game.direction == ScrollDirection::Vertical)
+    {
+        if (spawnOni(game))
+            return;
+
+        type = EnemyType::Kitsune;
+    }
+
     EnemyStats stats = getEnemyStats(type);
 
     if (game.direction == ScrollDirection::Vertical)
@@ -152,8 +195,30 @@ void spawnRandomEnemy(Game& game)
         spawnEnemy(game, type, WINDOW_WIDTH, y);
     }
 }
+void spawnBoss(Game& game)
+{
+    game.enemies.clear();
+    game.enemyProjectiles.clear();
+
+    EnemyStats stats = getEnemyStats(EnemyType::Orochi);
+
+    float x = (WINDOW_WIDTH - stats.width) / 2.0f;
+
+    spawnEnemy(game, EnemyType::Orochi, x, -stats.height);
+
+    game.bossSpawned = true;
+}
 void updateEnemySpawn(Game& game, float deltaTime)
 {
+    if (game.bossSpawned)
+        return;
+
+    if (game.elapsedTime >= game.bossSpawnTime)
+    {
+        spawnBoss(game);
+        return;
+    }
+
     game.enemySpawnTimer += deltaTime;
 
     if (game.enemySpawnTimer >= game.enemySpawnInterval)
@@ -190,6 +255,28 @@ void moveTengu(EnemyState& enemy,
             position, 0.0f, WINDOW_HEIGHT - enemy.rect.h);
     }
 }
+void moveOni(EnemyState& enemy, ScrollDirection direction,
+    float deltaTime)
+{
+    if (direction == ScrollDirection::Vertical)
+    {
+        enemy.rect.y = std::min(
+            enemy.rect.y + enemy.speed * deltaTime, 120.0f);
+    }
+    else
+    {
+        float targetX = WINDOW_WIDTH - enemy.rect.w - 120.0f;
+
+        enemy.rect.x = std::max(
+            enemy.rect.x - enemy.speed * deltaTime, targetX);
+    }
+}
+
+void moveOrochi(EnemyState& enemy, float deltaTime)
+{
+    enemy.rect.y = std::min(
+        enemy.rect.y + enemy.speed * deltaTime, 60.0f);
+}
 void updateEnemies(Game& game, float deltaTime)
 {
     for (EnemyState& enemy : game.enemies)
@@ -202,13 +289,20 @@ void updateEnemies(Game& game, float deltaTime)
             moveTengu(enemy, game.direction, deltaTime);
             break;
 
+        case EnemyType::Oni:
+            moveOni(enemy, game.direction, deltaTime);
+            break;
+
+        case EnemyType::Orochi:
+            moveOrochi(enemy, deltaTime);
+            break;
+
         default:
             moveEnemyStraight(enemy, game.direction, deltaTime);
             break;
         }
     }
 }
-
 bool isEnemyOutside(const EnemyState& enemy)
 {
     const SDL_FRect& rect = enemy.rect;
@@ -263,6 +357,11 @@ void rewardPlayer(Game& game, const EnemyState& enemy)
 {
     game.score += enemy.scoreReward;
     game.player.experience += enemy.experienceReward;
+
+    if (enemy.type == EnemyType::Orochi)
+    {
+        game.bossDefeated = true;
+    }
 }
 void removeDeadEnemies(Game& game)
 {
@@ -286,7 +385,7 @@ void damagePlayer(Game& game)
     if (player.invulnerabilityTimer > 0.0f) return;
 
     player.health--;
-    player.invulnerabilityTimer = 1.0f;
+    player.invulnerabilityTimer = 2.0f;
 
     if (player.health <= 0)
     {
@@ -480,12 +579,31 @@ void fireSpiralPattern(Game& game, EnemyState& enemy)
         enemy.spiralAngle -= 2.0f * PI;
     }
 }
-void updateOrochiShooting(Game& game, EnemyState& enemy,
-    float deltaTime)
+int getOrochiPhase(const EnemyState& enemy)
 {
-    enemy.spiralTimer += deltaTime;
+    float ratio = enemy.health / enemy.maxHealth;
 
-    if (enemy.spiralTimer >= 0.12f)
+    if (ratio > 0.70f)
+        return 1;
+
+    if (ratio > 0.30f)
+        return 2;
+
+    return 3;
+}
+
+void updateOrochiPhaseOne(Game& game, EnemyState& enemy)
+{
+    if (enemy.shootTimer >= 1.5f)
+    {
+        fireCircularPattern(game, enemy);
+        enemy.shootTimer = 0.0f;
+    }
+}
+
+void updateOrochiPhaseTwo(Game& game, EnemyState& enemy)
+{
+    if (enemy.spiralTimer >= 0.18f)
     {
         fireSpiralPattern(game, enemy);
         enemy.spiralTimer = 0.0f;
@@ -495,6 +613,42 @@ void updateOrochiShooting(Game& game, EnemyState& enemy,
     {
         fireCircularPattern(game, enemy);
         enemy.shootTimer = 0.0f;
+    }
+}
+
+void updateOrochiPhaseThree(Game& game, EnemyState& enemy,
+    float deltaTime)
+{
+    if (enemy.spiralTimer >= 0.10f)
+    {
+        fireSpiralPattern(game, enemy);
+        enemy.spiralTimer = 0.0f;
+    }
+
+    updateOniBurst(game, enemy, deltaTime);
+}
+
+void updateOrochiShooting(Game& game, EnemyState& enemy,
+    float deltaTime)
+{
+    if (enemy.rect.y < 60.0f)
+        return;
+
+    enemy.spiralTimer += deltaTime;
+
+    switch (getOrochiPhase(enemy))
+    {
+    case 1:
+        updateOrochiPhaseOne(game, enemy);
+        break;
+
+    case 2:
+        updateOrochiPhaseTwo(game, enemy);
+        break;
+
+    case 3:
+        updateOrochiPhaseThree(game, enemy, deltaTime);
+        break;
     }
 }
 void updateEnemyShooting(Game& game, float deltaTime)
@@ -783,6 +937,13 @@ void updateDifficulty(Game& game, float deltaTime)
     game.enemySpawnInterval = std::max(
         0.30f, 1.0f / game.difficulty);
 }
+void checkVictory(Game& game)
+{
+    if (game.bossDefeated)
+    {
+        game.state = GameState::Victory;
+    }
+}
 void updateGame(Game& game, float deltaTime)
 {
     if (game.state == GameState::UpgradeSelection)
@@ -791,7 +952,6 @@ void updateGame(Game& game, float deltaTime)
         return;
     }
     if (game.state != GameState::Playing) return;
-
     updateDifficulty(game, deltaTime);
     updateInvulnerability(game.player, deltaTime);
     movePlayer(game.player, deltaTime);
@@ -802,6 +962,8 @@ void updateGame(Game& game, float deltaTime)
     checkProjectileCollisions(game);
     removeDestroyedProjectiles(game);
     removeDeadEnemies(game);
+    checkVictory(game);
+    if (game.state == GameState::Victory) return;
     removeOutsideEnemies(game);
     updateEnemyShooting(game, deltaTime);
     updateEnemyProjectiles(game, deltaTime);

@@ -57,6 +57,9 @@ struct Game
     float enemySpawnInterval = 1.0f;
     float elapsedTime = 0.0f;
     float difficulty = 1.0f;
+    bool bossSpawned = false;
+    bool bossDefeated = false;
+    float bossSpawnTime = 60.0f;
 };
 
 Game createGame();
