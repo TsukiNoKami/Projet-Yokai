@@ -1,4 +1,6 @@
 #include "affichage.h"
+#include "boss.h"
+#include "assets.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -29,7 +31,7 @@ void renderHealth(SDL_Renderer* renderer, const Player& player)
     SDL_SetRenderDrawColor(renderer, 255, 38, 126, 255);
     for (int i = 0; i < player.health; i++)
     {
-        SDL_FRect heart = {20.0f + i * 25.0f, 40.0f, 20.0f, 15.0f};
+        SDL_FRect heart = { 20.0f + i * 25.0f, 40.0f, 20.0f, 15.0f };
         SDL_RenderFillRect(renderer, &heart);
     }
 }
@@ -46,13 +48,13 @@ void renderLevel(SDL_Renderer* renderer, const Game& game)
     std::snprintf(text, sizeof(text), "NIVEAU %d", game.level);
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
     SDL_RenderDebugText(renderer, 365, 20, text);
-    renderProgressBar(renderer, {280, 40, 240, 8},
-        game.distance / game.levelLength, {0, 229, 255, 255});
+    renderProgressBar(renderer, { 280, 40, 240, 8 },
+        game.distance / game.levelLength, { 0, 229, 255, 255 });
 }
 void renderExperience(SDL_Renderer* renderer, const Player& player)
 {
     float progress = static_cast<float>(player.experience) / player.experienceRequired;
-    renderProgressBar(renderer, {280, 575, 240, 8}, progress, {151, 71, 255, 255});
+    renderProgressBar(renderer, { 280, 575, 240, 8 }, progress, { 151, 71, 255, 255 });
 }
 void renderHUD(SDL_Renderer* renderer, const Game& game)
 {
@@ -61,22 +63,39 @@ void renderHUD(SDL_Renderer* renderer, const Game& game)
     renderLevel(renderer, game);
     renderExperience(renderer, game.player);
 }
+void renderAnimatedProjectile(SDL_Renderer* renderer,
+    const Projectile& projectile, float scale)
+{
+    const Animation& animation =
+        getProjectileAnimation(projectile.vfxType);
+
+    SDL_FRect source = getAnimationSource(
+        animation, projectile.animation);
+
+    SDL_FPoint pivot = {
+        animation.pivot.x * scale,
+        animation.pivot.y * scale
+    };
+
+    SDL_FRect destination = {
+        projectile.rect.x + projectile.rect.w / 2.0f - pivot.x,
+        projectile.rect.y + projectile.rect.h / 2.0f - pivot.y,
+        animation.frameWidth * scale,
+        animation.frameHeight * scale
+    };
+
+    double angle = std::atan2(projectile.velocityY,
+        projectile.velocityX) * 57.295779513;
+
+    SDL_RenderTextureRotated(renderer, animation.texture,
+        &source, &destination, angle, &pivot, SDL_FLIP_NONE);
+}
 void renderProjectiles(SDL_Renderer* renderer, const Game& game)
 {
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     for (const Projectile& projectile : game.projectiles)
     {
-        SDL_FRect glow = projectile.rect;
-        glow.x -= 4.0f;
-        glow.y -= 4.0f;
-        glow.w += 8.0f;
-        glow.h += 8.0f;
-        SDL_SetRenderDrawColor(renderer, 0, 229, 255, 50);
-        SDL_RenderFillRect(renderer, &glow);
-        SDL_SetRenderDrawColor(renderer, 0, 229, 255, 255);
-        SDL_RenderFillRect(renderer, &projectile.rect);
+        renderAnimatedProjectile(renderer, projectile, 0.65f);
     }
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 SDL_Color getEnemyColor(EnemyType type)
 {
@@ -109,13 +128,24 @@ void renderEnemies(SDL_Renderer* renderer, const Game& game)
         SDL_RenderFillRect(renderer, &enemy.rect);
     }
 }
+float getProjectileScale(VfxType type)
+{
+    switch (type)
+    {
+    case VfxType::Fire: return 0.55f;
+    case VfxType::Shuriken: return 0.90f;
+    case VfxType::Shadow: return 0.50f;
+    case VfxType::Arcane: return 0.45f;
+    case VfxType::Holy: return 0.50f;
+    default: return 0.65f;
+    }
+}
 void renderEnemyProjectiles(SDL_Renderer* renderer, const Game& game)
 {
-    SDL_SetRenderDrawColor(renderer, 255, 140, 0, 255);
-
     for (const Projectile& projectile : game.enemyProjectiles)
     {
-        SDL_RenderFillRect(renderer, &projectile.rect);
+        renderAnimatedProjectile(renderer, projectile,
+            getProjectileScale(projectile.vfxType));
     }
 }
 SDL_Color getRarityColor(Rarity rarity)
@@ -136,26 +166,26 @@ const char* getUpgradeName(UpgradeType type)
     switch (type)
     {
     case UpgradeType::Damage: return "DEGATS";
-    case UpgradeType::AttackSpeed: return "CADENCE";
+    case UpgradeType::AttackSpeed: return "CADENCE DE TIR";
     case UpgradeType::MovementSpeed: return "VITESSE";
-    case UpgradeType::MaxHealth: return "VIE MAX";
-    case UpgradeType::Multishot: return "MULTISHOT";
+    case UpgradeType::MaxHealth: return "VIE MAXIMALE";
+    case UpgradeType::Multishot: return "TIR MULTIPLE";
     }
 
-    return "UNKNOWN";
+    return "INCONNU";
 }
 const char* getRarityName(Rarity rarity)
 {
     switch (rarity)
     {
-    case Rarity::Common: return "COMMON";
-    case Rarity::Uncommon: return "UNCOMMON";
+    case Rarity::Common: return "COMMUN";
+    case Rarity::Uncommon: return "PEU COMMUN";
     case Rarity::Rare: return "RARE";
-    case Rarity::Epic: return "EPIC";
-    case Rarity::Legendary: return "LEGENDARY";
+    case Rarity::Epic: return "EPIQUE";
+    case Rarity::Legendary: return "LEGENDAIRE";
     }
 
-    return "UNKNOWN";
+    return "INCONNU";
 }
 void drawUpgradeCard(SDL_Renderer* renderer,
     const Upgrade& upgrade, float x, bool selected)
@@ -200,8 +230,8 @@ void drawUpgradeSelection(SDL_Renderer* renderer, const Game& game)
     SDL_RenderClear(renderer);
 
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-    SDL_RenderDebugText(renderer, 300, 120, "LEVEL UP !");
-    SDL_RenderDebugText(renderer, 260, 150, "CHOISIS TON AMELIORATION");
+    SDL_RenderDebugText(renderer, 328, 120, "NIVEAU SUPERIEUR !");
+    SDL_RenderDebugText(renderer, 308, 150, "CHOISIS TON AMELIORATION");
 
     for (int i = 0; i < static_cast<int>(game.availableUpgrades.size()); i++)
     {
@@ -461,14 +491,14 @@ void drawNextSpawn(SDL_Renderer* renderer, const Game& game)
 {
     if (game.nextSpawnIndex >= game.levelData.spawns.size())
     {
-        SDL_RenderDebugText(renderer, 20, 270, "SPAWN : TERMINE");
+        SDL_RenderDebugText(renderer, 20, 270, "APPARITION : TERMINE");
         return;
     }
 
     const EnemySpawn& spawn = game.levelData.spawns[game.nextSpawnIndex];
 
     SDL_RenderDebugTextFormat(renderer, 20, 270,
-        "SPAWN : %s", getEnemyName(spawn.type));
+        "APPARITION : %s", getEnemyName(spawn.type));
 
     SDL_RenderDebugTextFormat(renderer, 20, 290,
         "DISTANCE : %.1f", spawn.distance);
@@ -490,7 +520,7 @@ void drawDebug(SDL_Renderer* renderer, const Game& game)
     SDL_RenderDebugText(renderer, 20, 110, "DEBUG - F3");
     SDL_RenderDebugTextFormat(renderer, 20, 130, "FPS : %.1f", game.fps);
     SDL_RenderDebugTextFormat(renderer, 20, 150,
-        "FRAME : %.2f ms", game.frameTime);
+        "IMAGE : %.2f ms", game.frameTime);
     SDL_RenderDebugTextFormat(renderer, 20, 170,
         "DISTANCE : %.1f", game.distance);
     SDL_RenderDebugTextFormat(renderer, 20, 190,
@@ -500,9 +530,9 @@ void drawDebug(SDL_Renderer* renderer, const Game& game)
     SDL_RenderDebugTextFormat(renderer, 20, 230,
         "TIRS ENNEMIS : %zu", game.enemyProjectiles.size());
     SDL_RenderDebugTextFormat(renderer, 20, 250,
-        "UPDATE : %.3f ms", game.updateTime);
+        "MISE A JOUR : %.3f ms", game.updateTime);
     SDL_RenderDebugTextFormat(renderer, 20.0f, 330.0f,
-        "Render : %.2f ms", game.renderTime);
+        "RENDU : %.2f ms", game.renderTime);
 
     drawNextSpawn(renderer, game);
 }
@@ -616,6 +646,7 @@ void renderFrame(SDL_Renderer* renderer, const Game& game)
     renderProjectiles(renderer, game);
     renderEnemyProjectiles(renderer, game);
     renderPlayer(renderer, game.player);
+    renderEffects(renderer, game.effects);
     renderHUD(renderer, game);
 
     if (game.state == GameState::UpgradeSelection)

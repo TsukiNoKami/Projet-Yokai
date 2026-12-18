@@ -1,4 +1,9 @@
 #include "jeu.h"
+#include "upgrade.h"
+#include "boss.h"
+#include "menu.h"
+#include "audio.h"
+#include "assets.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -37,7 +42,7 @@ bool validateAllLevels(Game& game)
 Game createGame()
 {
     Game game{};
-    game.player.rect = {380.0f, 500.0f, 40.0f, 40.0f};
+    game.player.rect = { 380.0f, 500.0f, 40.0f, 40.0f };
     game.player.speed = 300.0f;
     game.direction = ScrollDirection::Horizontal;
     game.player.rect.x = 60.0f;
@@ -120,10 +125,29 @@ Projectile createProjectile(const Game& game)
 
     return projectile;
 }
+void spawnPlayerCast(Game& game, float angle)
+{
+    const SDL_FRect& rect = game.player.rect;
+
+    float offsetX = std::cos(angle) * 20.0f;
+    float offsetY = std::sin(angle) * 20.0f;
+
+    float x = rect.x + rect.w / 2.0f + offsetX;
+    float y = rect.y + rect.h / 2.0f + offsetY;
+
+    spawnEffect(game.effects, getIceCastAnimation(),
+        x, y, 0.7f, angle * 57.295779513);
+
+    VisualEffect& effect = game.effects.back();
+
+    effect.followPlayer = true;
+    effect.offset = { offsetX, offsetY };
+}
 void firePlayerProjectiles(Game& game)
 {
     int count = game.player.multishot;
     float angle = getPlayerAimAngle(game);
+    spawnPlayerCast(game, angle);
 
     for (int i = 0; i < count; i++)
     {
@@ -151,6 +175,8 @@ void updateShooting(Game& game, float deltaTime)
     while (player.shootCooldown <= 0.0f)
     {
         firePlayerProjectiles(game);
+        playShootSound();
+
         player.shootCooldown += 1.0f / player.attackSpeed;
     }
 }
@@ -162,14 +188,20 @@ bool isProjectileOutside(const Projectile& projectile)
 }
 void updateProjectiles(Game& game, float deltaTime)
 {
+    const Animation& animation = getIceShardAnimation();
+
     for (Projectile& projectile : game.projectiles)
     {
         projectile.rect.x += projectile.velocityX * deltaTime;
         projectile.rect.y += projectile.velocityY * deltaTime;
+
+        updateAnimation(projectile.animation, animation, deltaTime);
     }
+
     auto& projectiles = game.projectiles;
-    projectiles.erase(std::remove_if(projectiles.begin(), projectiles.end(),
-        isProjectileOutside), projectiles.end());
+
+    projectiles.erase(std::remove_if(projectiles.begin(),
+        projectiles.end(), isProjectileOutside), projectiles.end());
 }
 void spawnEnemy(Game& game, EnemyType type, float x, float y)
 {
@@ -389,22 +421,6 @@ void moveOni(EnemyState& enemy, ScrollDirection direction,
             enemy.rect.x - enemy.speed * deltaTime, targetX);
     }
 }
-void moveOrochi(EnemyState& enemy,
-    ScrollDirection direction, float deltaTime)
-{
-    if (direction == ScrollDirection::Vertical)
-    {
-        enemy.rect.y = std::min(
-            enemy.rect.y + enemy.speed * deltaTime, 60.0f);
-    }
-    else
-    {
-        float targetX = WINDOW_WIDTH - enemy.rect.w - 60.0f;
-
-        enemy.rect.x = std::max(
-            enemy.rect.x - enemy.speed * deltaTime, targetX);
-    }
-}
 void updateEnemies(Game& game, float deltaTime)
 {
     for (EnemyState& enemy : game.enemies)
@@ -449,20 +465,30 @@ bool isEnemyInvulnerable(const Game& game, const EnemyState& enemy)
     return enemy.type == EnemyType::Orochi
         && !isOrochiInPosition(game, enemy);
 }
-void checkProjectileHit(const Game& game,
+void checkProjectileHit(Game& game,
     Projectile& projectile, EnemyState& enemy)
 {
     if (projectile.destroyed || enemy.health <= 0.0f) return;
 
-    if (SDL_HasRectIntersectionFloat(&projectile.rect, &enemy.rect))
-    {
-        if (!isEnemyInvulnerable(game, enemy))
-        {
-            enemy.health -= projectile.damage;
-        }
+    if (!SDL_HasRectIntersectionFloat(
+        &projectile.rect, &enemy.rect)) return;
 
-        projectile.destroyed = true;
+    if (!isEnemyInvulnerable(game, enemy))
+    {
+        enemy.health -= projectile.damage;
+        playImpactSound();
+
+        float x = projectile.rect.x + projectile.rect.w / 2.0f;
+        float y = projectile.rect.y + projectile.rect.h / 2.0f;
+
+        double angle = std::atan2(projectile.velocityY,
+            projectile.velocityX) * 57.295779513;
+
+        spawnEffect(game.effects, getIceImpactAnimation(),
+            x, y, 0.65f, angle);
     }
+
+    projectile.destroyed = true;
 }
 void checkProjectileCollisions(Game& game)
 {
@@ -479,6 +505,16 @@ void checkProjectileCollisions(Game& game)
 bool isProjectileDestroyed(const Projectile& projectile)
 {
     return projectile.destroyed;
+}
+void spawnEnemyDeathEffect(Game& game, const EnemyState& enemy)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h;
+
+    float scale = enemy.rect.h / 48.0f;
+
+    spawnEffect(game.effects, getFrozenChillAnimation(),
+        x, y, scale);
 }
 void removeDestroyedProjectiles(Game& game)
 {
@@ -508,6 +544,7 @@ void removeDeadEnemies(Game& game)
         if (isEnemyDead(enemy))
         {
             rewardPlayer(game, enemy);
+            spawnEnemyDeathEffect(game, enemy);
         }
     }
 
@@ -569,7 +606,7 @@ Projectile createEnemyProjectile(const Game& game, const EnemyState& enemy)
     return projectile;
 }
 void fireEnemyProjectile(Game& game, float x, float y,
-    float angle, float speed)
+    float angle, float speed, VfxType type)
 {
     Projectile projectile{};
 
@@ -577,7 +614,7 @@ void fireEnemyProjectile(Game& game, float x, float y,
     projectile.velocityX = std::cos(angle) * speed;
     projectile.velocityY = std::sin(angle) * speed;
     projectile.damage = 1.0f;
-    projectile.destroyed = false;
+    projectile.vfxType = type;
 
     game.enemyProjectiles.push_back(projectile);
 }
@@ -607,7 +644,7 @@ void fireFanPattern(Game& game, const EnemyState& enemy)
             * spread;
 
         fireEnemyProjectile(game, x, y,
-            angle + offset, 180.0f);
+            angle + offset, 180.0f, VfxType::Fire);
     }
 }
 void fireAimedPattern(Game& game, const EnemyState& enemy)
@@ -617,7 +654,10 @@ void fireAimedPattern(Game& game, const EnemyState& enemy)
 
     float angle = getAngleToPlayer(game, enemy);
 
-    fireEnemyProjectile(game, x, y, angle, 300.0f);
+    VfxType type = enemy.type == EnemyType::Orochi
+        ? VfxType::Arcane : VfxType::Shadow;
+
+    fireEnemyProjectile(game, x, y, angle, 300.0f, type);
 }
 void updateOniBurst(Game& game, EnemyState& enemy,
     float deltaTime)
@@ -651,7 +691,8 @@ void fireSinusoidalPattern(Game& game, const EnemyState& enemy)
 
     float angle = getAngleToPlayer(game, enemy);
 
-    fireEnemyProjectile(game, x, y, angle, 200.0f);
+    fireEnemyProjectile(game, x, y,
+        angle, 200.0f, VfxType::Shuriken);
 
     Projectile& projectile = game.enemyProjectiles.back();
 
@@ -681,246 +722,6 @@ void moveSinusoidalProjectile(Projectile& projectile, float deltaTime)
 
     projectile.rect.x += -projectile.velocityY / speed * offset;
     projectile.rect.y += projectile.velocityX / speed * offset;
-}
-void fireCircularPattern(Game& game, EnemyState& enemy)
-{
-    constexpr float PI = 3.14159265f;
-
-    const int counts[] = { 24, 36, 48 };
-    const float speeds[] = { 210.0f, 240.0f, 270.0f };
-
-    int index = getOrochiPhase(enemy) - 1;
-    int count = counts[index];
-
-    float x = enemy.rect.x + enemy.rect.w / 2.0f;
-    float y = enemy.rect.y + enemy.rect.h / 2.0f;
-
-    for (int i = 0; i < count; i++)
-    {
-        float angle = enemy.circularAngle + 2.0f * PI * i / count;
-
-        fireEnemyProjectile(game, x, y, angle, speeds[index]);
-    }
-
-    enemy.circularAngle += PI / count;
-    enemy.circularAngle = std::fmod(enemy.circularAngle, 2.0f * PI);
-}
-void fireSpiralPattern(Game& game, EnemyState& enemy)
-{
-    float x = enemy.rect.x + enemy.rect.w / 2.0f;
-    float y = enemy.rect.y + enemy.rect.h / 2.0f;
-
-    constexpr float PI = 3.14159265f;
-
-    for (int i = 0; i < 3; i++)
-    {
-        float angle = enemy.spiralAngle
-            + i * (2.0f * PI / 3.0f);
-
-        fireEnemyProjectile(game, x, y, angle, 170.0f);
-    }
-
-    enemy.spiralAngle += 0.25f;
-
-    if (enemy.spiralAngle >= 2.0f * PI)
-    {
-        enemy.spiralAngle -= 2.0f * PI;
-    }
-}
-void fireChaosPattern(Game& game, EnemyState& enemy)
-{
-    constexpr float PI = 3.14159265f;
-    constexpr int PROJECTILE_COUNT = 24;
-    constexpr int GAP_SIZE = 4;
-
-    float x = enemy.rect.x + enemy.rect.w / 2.0f;
-    float y = enemy.rect.y + enemy.rect.h / 2.0f;
-
-    for (int i = GAP_SIZE; i < PROJECTILE_COUNT; i++)
-    {
-        float angle = enemy.specialAttackAngle
-            + i * (2.0f * PI / PROJECTILE_COUNT);
-
-        fireEnemyProjectile(game, x, y, angle, 180.0f);
-    }
-
-    enemy.specialAttackAngle += PI / 24.0f;
-}
-void startChaosAttack(Game& game, EnemyState& enemy)
-{
-    constexpr float PI = 3.14159265f;
-    game.enemyProjectiles.clear();
-
-    enemy.specialAttackUsed = true;
-    enemy.specialAttackActive = true;
-    enemy.specialAttackTimer = 1.0f;
-    enemy.specialWavesRemaining = 5;
-    enemy.specialAttackAngle = getAngleToPlayer(game, enemy)
-        - PI / 8.0f;
-
-    enemy.attackWarning = true;
-    enemy.shootTimer = 0.0f;
-    enemy.spiralTimer = 0.0f;
-}
-void updateChaosAttack(Game& game, EnemyState& enemy,
-    float deltaTime)
-{
-    enemy.specialAttackTimer -= deltaTime;
-
-    while (enemy.specialAttackTimer <= 0.0f
-        && enemy.specialWavesRemaining > 0)
-    {
-        enemy.attackWarning = false;
-
-        fireChaosPattern(game, enemy);
-
-        enemy.specialWavesRemaining--;
-        enemy.specialAttackTimer += 0.25f;
-    }
-
-    if (enemy.specialWavesRemaining == 0)
-    {
-        enemy.specialAttackActive = false;
-        enemy.shootTimer = 0.0f;
-        enemy.spiralTimer = 0.0f;
-    }
-}
-int getOrochiPhase(const EnemyState& enemy)
-{
-    float ratio = static_cast<float>(enemy.health) / enemy.maxHealth;
-
-    if (ratio > 0.50f)
-        return 1;
-
-    if (ratio > 0.25f)
-        return 2;
-
-    return 3;
-}
-bool shouldStartChaosAttack(const EnemyState& enemy)
-{
-    return !enemy.specialAttackUsed
-        && getOrochiPhase(enemy) >= 2;
-}
-void updateOrochiPhaseOne(Game& game, EnemyState& enemy)
-{
-    enemy.spiralTimer = 0.0f;
-
-    while (enemy.shootTimer >= 0.9f)
-    {
-        fireCircularPattern(game, enemy);
-        fireAimedPattern(game, enemy);
-
-        enemy.shootTimer -= 0.9f;
-    }
-
-    enemy.attackWarning = enemy.shootTimer >= 0.5f;
-}
-void updateOrochiPhaseTwo(Game& game, EnemyState& enemy)
-{
-    while (enemy.spiralTimer >= 0.09f)
-    {
-        fireSpiralPattern(game, enemy);
-        enemy.spiralTimer -= 0.09f;
-    }
-
-    while (enemy.shootTimer >= 1.3f)
-    {
-        fireCircularPattern(game, enemy);
-        fireAimedPattern(game, enemy);
-
-        enemy.shootTimer -= 1.3f;
-    }
-
-    enemy.attackWarning = enemy.shootTimer >= 0.9f;
-}
-void updateOrochiPhaseThree(Game& game, EnemyState& enemy,
-    float deltaTime)
-{
-    while (enemy.spiralTimer >= 0.065f)
-    {
-        fireSpiralPattern(game, enemy);
-        enemy.spiralTimer -= 0.065f;
-    }
-
-    enemy.attackWarning = enemy.shootTimer >= 1.6f;
-
-    if (enemy.burstShotsRemaining == 0
-        && enemy.shootTimer >= 2.0f)
-    {
-        fireCircularPattern(game, enemy);
-    }
-
-    updateOniBurst(game, enemy, deltaTime);
-}
-bool isOrochiInPosition(const Game& game,
-    const EnemyState& enemy)
-{
-    if (game.direction == ScrollDirection::Vertical)
-    {
-        return enemy.rect.y >= 60.0f;
-    }
-
-    float targetX = WINDOW_WIDTH - enemy.rect.w - 60.0f;
-
-    return enemy.rect.x <= targetX;
-}
-bool handleChaosAttack(Game& game, EnemyState& enemy,
-    float deltaTime)
-{
-    if (shouldStartChaosAttack(enemy))
-    {
-        startChaosAttack(game, enemy);
-        return true;
-    }
-
-    if (!enemy.specialAttackActive)
-        return false;
-
-    updateChaosAttack(game, enemy, deltaTime);
-
-    return true;
-}
-void updateOrochiPhase(EnemyState& enemy)
-{
-    int phase = getOrochiPhase(enemy);
-
-    if (phase == enemy.previousPhase) return;
-
-    enemy.previousPhase = phase;
-    enemy.shootTimer = 0.0f;
-    enemy.spiralTimer = 0.0f;
-    enemy.burstTimer = 0.0f;
-    enemy.burstShotsRemaining = 0;
-    enemy.attackWarning = false;
-}
-void updateOrochiShooting(Game& game, EnemyState& enemy, float deltaTime)
-{
-    if (!isOrochiInPosition(game, enemy))
-    {
-        enemy.shootTimer = 0.0f;
-        enemy.spiralTimer = 0.0f;
-        return;
-    }
-
-    updateOrochiPhase(enemy);
-
-    if (handleChaosAttack(game, enemy, deltaTime)) return;
-
-    enemy.spiralTimer += deltaTime;
-
-    switch (getOrochiPhase(enemy))
-    {
-    case 1:
-        updateOrochiPhaseOne(game, enemy);
-        break;
-    case 2:
-        updateOrochiPhaseTwo(game, enemy);
-        break;
-    case 3:
-        updateOrochiPhaseThree(game, enemy, deltaTime);
-        break;
-    }
 }
 void updateKitsuneShooting(Game& game, EnemyState& enemy)
 {
@@ -967,6 +768,10 @@ void updateEnemyProjectiles(Game& game, float deltaTime)
     {
         projectile.rect.x += projectile.velocityX * deltaTime;
         projectile.rect.y += projectile.velocityY * deltaTime;
+
+        updateAnimation(projectile.animation,
+            getProjectileAnimation(projectile.vfxType), deltaTime);
+
         if (projectile.sinusoidal)
         {
             moveSinusoidalProjectile(projectile, deltaTime);
@@ -978,6 +783,32 @@ void updateEnemyProjectiles(Game& game, float deltaTime)
     projectiles.erase(std::remove_if(projectiles.begin(),
         projectiles.end(), isProjectileOutside), projectiles.end());
 }
+EffectType getProjectileImpact(VfxType type)
+{
+    switch (type)
+    {
+    case VfxType::Fire: return EffectType::FireImpact;
+    case VfxType::Shuriken: return EffectType::ShurikenImpact;
+    case VfxType::Shadow: return EffectType::ShadowImpact;
+    case VfxType::Arcane: return EffectType::ArcaneImpact;
+    case VfxType::Holy: return EffectType::HolyImpact;
+    default: return EffectType::HitSpark;
+    }
+}
+void spawnEnemyProjectileImpact(Game& game,
+    const Projectile& projectile)
+{
+    float x = projectile.rect.x + projectile.rect.w / 2.0f;
+    float y = projectile.rect.y + projectile.rect.h / 2.0f;
+
+    double angle = std::atan2(projectile.velocityY,
+        projectile.velocityX) * 57.295779513;
+
+    EffectType type = getProjectileImpact(projectile.vfxType);
+
+    spawnEffect(game.effects, getEffectAnimation(type),
+        x, y, 0.65f, angle);
+}
 void checkEnemyProjectileCollisions(Game& game)
 {
     for (Projectile& projectile : game.enemyProjectiles)
@@ -988,6 +819,7 @@ void checkEnemyProjectileCollisions(Game& game)
             &projectile.rect, &game.player.rect))
         {
             damagePlayer(game);
+            spawnEnemyProjectileImpact(game, projectile);
             projectile.destroyed = true;
         }
 
@@ -1000,224 +832,6 @@ void removeDestroyedEnemyProjectiles(Game& game)
 
     projectiles.erase(std::remove_if(projectiles.begin(),
         projectiles.end(), isProjectileDestroyed), projectiles.end());
-}
-Rarity getRandomRarity()
-{
-    int chance = std::rand() % 100;
-
-    if (chance < 50) return Rarity::Common;
-    if (chance < 75) return Rarity::Uncommon;
-    if (chance < 90) return Rarity::Rare;
-    if (chance < 98) return Rarity::Epic;
-
-    return Rarity::Legendary;
-}
-float getRarityMultiplier(Rarity rarity)
-{
-    switch (rarity)
-    {
-    case Rarity::Common: return 1.0f;
-    case Rarity::Uncommon: return 1.25f;
-    case Rarity::Rare: return 1.5f;
-    case Rarity::Epic: return 2.0f;
-    case Rarity::Legendary: return 3.0f;
-    }
-
-    return 1.0f;
-}
-float getUpgradeBaseValue(UpgradeType type)
-{
-    switch (type)
-    {
-    case UpgradeType::Damage: return 1.0f;
-    case UpgradeType::AttackSpeed: return 0.25f;
-    case UpgradeType::MovementSpeed: return 10.0f;
-    case UpgradeType::MaxHealth: return 1.0f;
-    case UpgradeType::Multishot: return 1.0f;
-    }
-
-    return 0.0f;
-}
-Upgrade createRandomUpgrade(UpgradeType type)
-{
-    Upgrade upgrade{};
-    upgrade.type = type;
-    upgrade.rarity = getRandomRarity();
-
-    if (type == UpgradeType::Multishot
-        && upgrade.rarity < Rarity::Rare)
-    {
-        upgrade.rarity = Rarity::Rare;
-    }
-
-    upgrade.value = getUpgradeBaseValue(type)
-        * getRarityMultiplier(upgrade.rarity);
-
-    if (type == UpgradeType::Multishot)
-        upgrade.value = getRarityMultiplier(upgrade.rarity) - 0.5f;
-
-    if (type == UpgradeType::MaxHealth || type == UpgradeType::Multishot)
-        upgrade.value = std::round(upgrade.value);
-
-    return upgrade;
-}
-bool isUpgradeAvailable(const Player& player, UpgradeType type)
-{
-    switch (type)
-    {
-    case UpgradeType::Damage:
-        return true;
-
-    case UpgradeType::AttackSpeed:
-        return player.attackSpeed < 10.0f;
-
-    case UpgradeType::MovementSpeed:
-        return player.speed < 450.0f;
-
-    case UpgradeType::MaxHealth:
-        return player.maxHealth < 5;
-
-    case UpgradeType::Multishot:
-        return player.multishot < 5;
-    }
-
-    return false;
-}
-bool hasUpgradeType(const Game& game, UpgradeType type)
-{
-    for (const Upgrade& upgrade : game.availableUpgrades)
-    {
-        if (upgrade.type == type)
-            return true;
-    }
-
-    return false;
-}
-std::vector<UpgradeType> getAvailableUpgradeTypes(const Game& game)
-{
-    std::vector<UpgradeType> types;
-
-    for (int i = 0; i < 5; i++)
-    {
-        UpgradeType type = static_cast<UpgradeType>(i);
-
-        if (isUpgradeAvailable(game.player, type)
-            && !hasUpgradeType(game, type))
-        {
-            types.push_back(type);
-        }
-    }
-
-    return types;
-}
-Upgrade createAvailableUpgrade(const Game& game)
-{
-    const auto types = getAvailableUpgradeTypes(game);
-
-    if (types.empty())
-        return createRandomUpgrade(UpgradeType::Damage);
-
-    return createRandomUpgrade(types[std::rand() % types.size()]);
-}
-void generateUpgrades(Game& game)
-{
-    game.availableUpgrades.clear();
-    game.selectedUpgrade = 0;
-    game.menuKeyPressed = true;
-
-    for (int i = 0; i < 3; i++)
-    {
-        game.availableUpgrades.push_back(createAvailableUpgrade(game));
-    }
-}
-void checkLevelUp(Game& game)
-{
-    Player& player = game.player;
-
-    if (game.state != GameState::Playing) return;
-
-    if (player.experience >= player.experienceRequired)
-    {
-        player.experience -= player.experienceRequired;
-        player.upgradeLevel++;
-
-        player.experienceRequired = static_cast<int>(
-            player.experienceRequired * 1.40f);
-
-        generateUpgrades(game);
-
-        game.state = GameState::UpgradeSelection;
-    }
-}
-void applyUpgrade(Player& player, const Upgrade& upgrade)
-{
-    switch (upgrade.type)
-    {
-    case UpgradeType::Damage:
-        player.damage += upgrade.value;
-        break;
-
-    case UpgradeType::AttackSpeed:
-        player.attackSpeed = std::min(
-            player.attackSpeed + upgrade.value, 10.0f);
-        break;
-
-    case UpgradeType::MovementSpeed:
-        player.speed = std::min(
-            player.speed + upgrade.value, 450.0f);
-        break;
-
-    case UpgradeType::MaxHealth:
-    {
-        int previousMaxHealth = player.maxHealth;
-
-        player.maxHealth = std::min(
-            player.maxHealth + static_cast<int>(upgrade.value), 5);
-
-        player.health += player.maxHealth - previousMaxHealth;
-        break;
-    }
-
-    case UpgradeType::Multishot:
-        player.multishot = std::min(
-            player.multishot + static_cast<int>(upgrade.value), 5);
-        break;
-    }
-}
-void selectUpgrade(Game& game, int index)
-{
-    if (index < 0) return;
-    if (index >= static_cast<int>(game.availableUpgrades.size())) return;
-
-    applyUpgrade(game.player, game.availableUpgrades[index]);
-
-    game.availableUpgrades.clear();
-    game.player.invulnerabilityTimer = 2.0f;
-    game.state = GameState::Playing;
-}
-void updateUpgradeSelection(Game& game)
-{
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-
-    bool left = keys[SDL_SCANCODE_A];
-    bool right = keys[SDL_SCANCODE_D];
-    bool confirm = keys[SDL_SCANCODE_RETURN];
-
-    if (!left && !right && !confirm)
-    {
-        game.menuKeyPressed = false;
-        return;
-    }
-
-    if (game.menuKeyPressed) return;
-    game.menuKeyPressed = true;
-
-    if (left)
-        game.selectedUpgrade = (game.selectedUpgrade + 2) % 3;
-    else if (right)
-        game.selectedUpgrade = (game.selectedUpgrade + 1) % 3;
-    else if (confirm)
-        selectUpgrade(game, game.selectedUpgrade);
 }
 void updateDifficulty(Game& game, float deltaTime)
 {
@@ -1233,6 +847,7 @@ void resetLevel(Game& game)
     game.enemies.clear();
     game.projectiles.clear();
     game.enemyProjectiles.clear();
+    game.effects.clear();
 
     game.distance = 0.0f;
     game.elapsedTime = 0.0f;
@@ -1305,121 +920,6 @@ void checkVictory(Game& game)
     game.enemyProjectiles.clear();
     game.state = GameState::Victory;
 }
-void selectMainMenuOption(Game& game)
-{
-    switch (game.selectedMenu)
-    {
-    case 0:
-        game = createGame();
-
-        if (game.levelErrorMessage.empty())
-            game.state = GameState::Playing;
-        break;
-
-    case 1:
-        game.state = GameState::Controls;
-        break;
-
-    case 2:
-        game.state = GameState::Credits;
-        break;
-
-    case 3:
-        game.quitRequested = true;
-        break;
-    }
-
-    game.menuKeyPressed = true;
-}
-void updateMainMenu(Game& game)
-{
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-
-    bool up = keys[SDL_SCANCODE_W];
-    bool down = keys[SDL_SCANCODE_S];
-    bool confirm = keys[SDL_SCANCODE_RETURN];
-
-    if (!up && !down && !confirm)
-    {
-        game.menuKeyPressed = false;
-        return;
-    }
-
-    if (game.menuKeyPressed) return;
-
-    game.menuKeyPressed = true;
-
-    if (up)
-        game.selectedMenu = (game.selectedMenu + 3) % 4;
-    else if (down)
-        game.selectedMenu = (game.selectedMenu + 1) % 4;
-    else if (confirm)
-        selectMainMenuOption(game);
-}
-void updateInformationScreen(Game& game)
-{
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-
-    if (keys[SDL_SCANCODE_ESCAPE])
-    {
-        game.state = GameState::MainMenu;
-        game.menuKeyPressed = true;
-    }
-}
-bool isEscapePressed(Game& game)
-{
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-
-    bool pressed = keys[SDL_SCANCODE_ESCAPE];
-    bool triggered = pressed && !game.escapeKeyPressed;
-
-    game.escapeKeyPressed = pressed;
-    return triggered;
-}
-void togglePause(Game& game)
-{
-    if (!isEscapePressed(game)) return;
-
-    switch (game.state)
-    {
-    case GameState::Playing:
-        game.state = GameState::Paused;
-        game.selectedPause = 0;
-        game.menuKeyPressed = true;
-        break;
-
-    case GameState::Paused:
-        game.state = GameState::Playing;
-        break;
-
-    default:
-        break;
-    }
-}
-void updatePauseMenu(Game& game)
-{
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-
-    bool up = keys[SDL_SCANCODE_W];
-    bool down = keys[SDL_SCANCODE_S];
-    bool confirm = keys[SDL_SCANCODE_RETURN];
-
-    if (!up && !down && !confirm)
-    {
-        game.menuKeyPressed = false;
-        return;
-    }
-
-    if (game.menuKeyPressed) return;
-
-    game.menuKeyPressed = true;
-
-    if (up || down)
-        game.selectedPause = 1 - game.selectedPause;
-    else if (confirm)
-        game.state = game.selectedPause == 0
-        ? GameState::Playing : GameState::MainMenu;
-}
 void updateDebug(Game& game, float deltaTime)
 {
     const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -1445,50 +945,20 @@ void updateParallax(Game& game, float deltaTime)
     game.nearBackgroundOffset = std::fmod(
         game.nearBackgroundOffset, 160.0f);
 }
-void selectEndMenuOption(Game& game)
+void updateAttachedEffects(Game& game)
 {
-    switch (game.selectedEndMenu)
+    const SDL_FRect& rect = game.player.rect;
+
+    float x = rect.x + rect.w / 2.0f;
+    float y = rect.y + rect.h / 2.0f;
+
+    for (VisualEffect& effect : game.effects)
     {
-    case 0:
-        game = createGame();
+        if (!effect.followPlayer) continue;
 
-        if (game.levelErrorMessage.empty())
-            game.state = GameState::Playing;
-
-        break;
-
-    case 1:
-        game.state = GameState::MainMenu;
-        game.selectedMenu = 0;
-        break;
+        effect.position.x = x + effect.offset.x;
+        effect.position.y = y + effect.offset.y;
     }
-
-    game.menuKeyPressed = true;
-}
-void updateEndMenu(Game& game)
-{
-    const bool* keys = SDL_GetKeyboardState(nullptr);
-
-    bool up = keys[SDL_SCANCODE_W];
-    bool down = keys[SDL_SCANCODE_S];
-    bool confirm = keys[SDL_SCANCODE_RETURN];
-
-    if (!up && !down && !confirm)
-    {
-        game.menuKeyPressed = false;
-        return;
-    }
-
-    if (game.menuKeyPressed)
-        return;
-
-    game.menuKeyPressed = true;
-
-    if (up || down)
-        game.selectedEndMenu = 1 - game.selectedEndMenu;
-
-    if (confirm)
-        selectEndMenuOption(game);
 }
 void updateGame(Game& game, float deltaTime)
 {
@@ -1522,10 +992,12 @@ void updateGame(Game& game, float deltaTime)
         return;
     }
     if (game.state != GameState::Playing) return;
+    updateEffects(game.effects, deltaTime);
     updateParallax(game, deltaTime);
     updateDifficulty(game, deltaTime);
     updateInvulnerability(game.player, deltaTime);
     movePlayer(game.player, deltaTime);
+    updateAttachedEffects(game);
     updateProjectiles(game, deltaTime);
     updateShooting(game, deltaTime);
     updateEnemySpawn(game, deltaTime);

@@ -3,15 +3,27 @@
 #include <vector>
 #include "enemy.h"
 #include "level.h"
+#include "animation.h"
+#include "vfx.h"
+#include "assets.h"
 
 constexpr int WINDOW_WIDTH = 800;
 constexpr int WINDOW_HEIGHT = 600;
+
 enum class GameState { MainMenu, Controls, Credits, Playing, Paused, UpgradeSelection, Victory, GameOver };
 enum class ScrollDirection { Vertical, Horizontal };
 enum class Rarity { Common, Uncommon, Rare, Epic, Legendary };
 enum class UpgradeType { Damage, AttackSpeed, MovementSpeed, MaxHealth, Multishot };
-struct Upgrade { UpgradeType type; Rarity rarity; float value; };
+
+struct Upgrade
+{
+    UpgradeType type;
+    Rarity rarity;
+    float value;
+};
+
 constexpr int MAX_LEVELS = 2;
+
 struct Projectile
 {
     SDL_FRect rect;
@@ -23,7 +35,10 @@ struct Projectile
     float elapsedTime = 0.0f;
     float waveAmplitude = 0.0f;
     float waveFrequency = 0.0f;
+    AnimationState animation{};
+    VfxType vfxType = VfxType::Ice;
 };
+
 struct Player
 {
     SDL_FRect rect;
@@ -40,6 +55,7 @@ struct Player
     float invulnerabilityTimer = 0.0f;
     float shootCooldown = 0.0f;
 };
+
 struct Game
 {
     Player player;
@@ -81,6 +97,7 @@ struct Game
     float farBackgroundOffset = 0.0f;
     float nearBackgroundOffset = 0.0f;
     int selectedEndMenu = 0;
+    std::vector<VisualEffect> effects;
 };
 
 Game createGame();

@@ -20,18 +20,32 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="affichage.cpp" />
+    <ClCompile Include="animation.cpp" />
+    <ClCompile Include="assets.cpp" />
+    <ClCompile Include="audio.cpp" />
+    <ClCompile Include="boss.cpp" />
     <ClCompile Include="enemy.cpp" />
     <ClCompile Include="jeu.cpp" />
     <ClCompile Include="level.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="menu.cpp" />
     <ClCompile Include="runApplication.cpp" />
+    <ClCompile Include="Upgrade.cpp" />
+    <ClCompile Include="vfx.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="affichage.h" />
+    <ClInclude Include="animation.h" />
+    <ClInclude Include="assets.h" />
+    <ClInclude Include="audio.h" />
+    <ClInclude Include="boss.h" />
     <ClInclude Include="enemy.h" />
     <ClInclude Include="jeu.h" />
     <ClInclude Include="level.h" />
+    <ClInclude Include="menu.h" />
     <ClInclude Include="runApplication.h" />
+    <ClInclude Include="Upgrade.h" />
+    <ClInclude Include="vfx.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

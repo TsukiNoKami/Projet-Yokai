@@ -1,6 +1,8 @@
 #include "runApplication.h"
 #include "jeu.h"
 #include "affichage.h"
+#include "audio.h"
+#include "assets.h"
 #include <cstdlib>
 #include <ctime>
 
@@ -76,7 +78,20 @@ int runApplication()
         SDL_LOGICAL_PRESENTATION_LETTERBOX
     );
     SDL_SetRenderVSync(renderer, 1);
+
+    if (!loadAssets(renderer))
+    {
+        destroyAssets();
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    initializeAudio();
     runGameLoop(renderer);
+    destroyAudio();
+    destroyAssets();
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
