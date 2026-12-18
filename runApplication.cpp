@@ -1,6 +1,8 @@
 #include "runApplication.h"
 #include "jeu.h"
 #include "affichage.h"
+#include <cstdlib>
+#include <ctime>
 
 bool processEvents()
 {
@@ -41,11 +43,17 @@ void runGameLoop(SDL_Renderer* renderer)
 
         game.updateTime = (SDL_GetTicksNS() - updateStart) / 1000000.0f;
 
+        Uint64 renderStart = SDL_GetTicksNS();
+
         renderFrame(renderer, game);
+
+        game.renderTime = (SDL_GetTicksNS() - renderStart) / 1000000.0f;
     }
 }
 int runApplication()
 {
+    std::srand(static_cast<unsigned int>(std::time(nullptr)));
+
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         SDL_Log("%s", SDL_GetError());

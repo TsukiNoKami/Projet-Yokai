@@ -77,6 +77,7 @@ struct Game
     float frameTime = 0.0f;
     float fps = 0.0f;
     float updateTime = 0.0f;
+    float renderTime = 0.0f;
     float farBackgroundOffset = 0.0f;
     float nearBackgroundOffset = 0.0f;
     int selectedEndMenu = 0;

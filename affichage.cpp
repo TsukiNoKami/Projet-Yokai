@@ -1,6 +1,7 @@
 #include "affichage.h"
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 
 void renderPlayer(SDL_Renderer* renderer, const Player& player)
 {
@@ -224,6 +225,61 @@ SDL_Color getOrochiPhaseColor(const EnemyState& enemy)
     default: return { 255, 255, 255, 255 };
     }
 }
+void drawOrochiShield(SDL_Renderer* renderer, const EnemyState& enemy)
+{
+    SDL_SetRenderDrawColor(renderer, 80, 200, 255, 255);
+
+    SDL_FRect shield = {
+        enemy.rect.x - 8.0f,
+        enemy.rect.y - 8.0f,
+        enemy.rect.w + 16.0f,
+        enemy.rect.h + 16.0f
+    };
+
+    SDL_RenderRect(renderer, &shield);
+
+    SDL_RenderDebugText(renderer, enemy.rect.x,
+        enemy.rect.y - 24.0f, "INVULNERABLE");
+}
+void drawChaosGap(SDL_Renderer* renderer, const EnemyState& enemy)
+{
+    constexpr float PI = 3.14159265f;
+    constexpr float LENGTH = 1000.0f;
+
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    float angle = enemy.specialAttackAngle + PI / 18.0f;
+
+    SDL_SetRenderDrawColor(renderer, 80, 255, 160, 255);
+
+    for (int i = -1; i <= 1; i += 2)
+    {
+        float edge = angle + i * PI / 9.0f;
+
+        SDL_RenderLine(renderer, x, y,
+            x + std::cos(edge) * LENGTH,
+            y + std::sin(edge) * LENGTH);
+    }
+}
+void drawChaosWarning(SDL_Renderer* renderer, const EnemyState& enemy)
+{
+    if (!enemy.specialAttackActive) return;
+
+    drawChaosGap(renderer, enemy);
+
+    if (!enemy.attackWarning) return;
+
+    SDL_SetRenderDrawColor(renderer, 255, 80, 80, 255);
+
+    SDL_RenderDebugText(renderer, 340.0f, 105.0f,
+        "SOLEIL DU CHAOS");
+
+    SDL_SetRenderDrawColor(renderer, 80, 255, 160, 255);
+
+    SDL_RenderDebugText(renderer, 320.0f, 125.0f,
+        "REPEREZ LE PASSAGE LIBRE");
+}
 void drawOrochiWarning(SDL_Renderer* renderer, const EnemyState& enemy)
 {
     if (!enemy.attackWarning)
@@ -273,7 +329,11 @@ void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
         SDL_RenderDebugTextFormat(renderer, 610.0f, 70.0f,
             "PHASE %d", getOrochiPhase(enemy));
 
+        if (!isOrochiInPosition(game, enemy))
+            drawOrochiShield(renderer, enemy);
+
         drawOrochiWarning(renderer, enemy);
+        drawChaosWarning(renderer, enemy);
         break;
     }
 }
@@ -418,7 +478,7 @@ void drawNextSpawn(SDL_Renderer* renderer, const Game& game)
 }
 void drawDebug(SDL_Renderer* renderer, const Game& game)
 {
-    SDL_FRect background = { 10, 100, 280, 230 };
+    SDL_FRect background = { 10, 100, 280, 260 };
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 200);
@@ -441,6 +501,8 @@ void drawDebug(SDL_Renderer* renderer, const Game& game)
         "TIRS ENNEMIS : %zu", game.enemyProjectiles.size());
     SDL_RenderDebugTextFormat(renderer, 20, 250,
         "UPDATE : %.3f ms", game.updateTime);
+    SDL_RenderDebugTextFormat(renderer, 20.0f, 330.0f,
+        "Render : %.2f ms", game.renderTime);
 
     drawNextSpawn(renderer, game);
 }

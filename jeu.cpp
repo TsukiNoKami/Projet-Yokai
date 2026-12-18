@@ -1038,35 +1038,26 @@ float getUpgradeBaseValue(UpgradeType type)
 
     return 0.0f;
 }
-Upgrade createRandomUpgrade()
+Upgrade createRandomUpgrade(UpgradeType type)
 {
     Upgrade upgrade{};
-
-    upgrade.type = static_cast<UpgradeType>(std::rand() % 5);
+    upgrade.type = type;
     upgrade.rarity = getRandomRarity();
 
-    if (upgrade.type == UpgradeType::Multishot)
+    if (type == UpgradeType::Multishot
+        && upgrade.rarity < Rarity::Rare)
     {
-        if (upgrade.rarity == Rarity::Common
-            || upgrade.rarity == Rarity::Uncommon)
-        {
-            upgrade.type = UpgradeType::Damage;
-        }
+        upgrade.rarity = Rarity::Rare;
     }
 
-    upgrade.value = getUpgradeBaseValue(upgrade.type)
+    upgrade.value = getUpgradeBaseValue(type)
         * getRarityMultiplier(upgrade.rarity);
 
-    if (upgrade.type == UpgradeType::Multishot)
-    {
+    if (type == UpgradeType::Multishot)
         upgrade.value = getRarityMultiplier(upgrade.rarity) - 0.5f;
-    }
 
-    if (upgrade.type == UpgradeType::MaxHealth
-        || upgrade.type == UpgradeType::Multishot)
-    {
+    if (type == UpgradeType::MaxHealth || type == UpgradeType::Multishot)
         upgrade.value = std::round(upgrade.value);
-    }
 
     return upgrade;
 }
@@ -1092,20 +1083,51 @@ bool isUpgradeAvailable(const Player& player, UpgradeType type)
 
     return false;
 }
+bool hasUpgradeType(const Game& game, UpgradeType type)
+{
+    for (const Upgrade& upgrade : game.availableUpgrades)
+    {
+        if (upgrade.type == type)
+            return true;
+    }
+
+    return false;
+}
+std::vector<UpgradeType> getAvailableUpgradeTypes(const Game& game)
+{
+    std::vector<UpgradeType> types;
+
+    for (int i = 0; i < 5; i++)
+    {
+        UpgradeType type = static_cast<UpgradeType>(i);
+
+        if (isUpgradeAvailable(game.player, type)
+            && !hasUpgradeType(game, type))
+        {
+            types.push_back(type);
+        }
+    }
+
+    return types;
+}
+Upgrade createAvailableUpgrade(const Game& game)
+{
+    const auto types = getAvailableUpgradeTypes(game);
+
+    if (types.empty())
+        return createRandomUpgrade(UpgradeType::Damage);
+
+    return createRandomUpgrade(types[std::rand() % types.size()]);
+}
 void generateUpgrades(Game& game)
 {
     game.availableUpgrades.clear();
     game.selectedUpgrade = 0;
     game.menuKeyPressed = true;
 
-    while (game.availableUpgrades.size() < 3)
+    for (int i = 0; i < 3; i++)
     {
-        Upgrade upgrade = createRandomUpgrade();
-
-        if (isUpgradeAvailable(game.player, upgrade.type))
-        {
-            game.availableUpgrades.push_back(upgrade);
-        }
+        game.availableUpgrades.push_back(createAvailableUpgrade(game));
     }
 }
 void checkLevelUp(Game& game)
