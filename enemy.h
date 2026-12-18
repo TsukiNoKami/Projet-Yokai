@@ -35,12 +35,14 @@ struct EnemyState
     float shootTimer = 0.0f;
     float spiralAngle = 0.0f;
     float spiralTimer = 0.0f;
+    float circularAngle = 0.0f;
     bool attackWarning = false;
     bool specialAttackUsed = false;
     bool specialAttackActive = false;
     float specialAttackTimer = 0.0f;
     int specialWavesRemaining = 0;
     float specialAttackAngle = 0.0f;
+    int previousPhase = 0;
 };
 
 void createEnemy(EnemyState& enemy, EnemyType type, float x, float y);

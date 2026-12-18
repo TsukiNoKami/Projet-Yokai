@@ -1,6 +1,7 @@
 TITLE Royaume des tenebres
 SPEED 140
 LENGTH 12600
+END BOSS
 
 SPAWN Kitsune 280 1
 SPAWN Kitsune 280 6

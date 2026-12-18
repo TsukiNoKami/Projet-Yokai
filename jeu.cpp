@@ -329,7 +329,8 @@ void spawnScheduledEnemy(Game& game, const EnemySpawn& spawn)
 }
 void updateEnemySpawn(Game& game, float deltaTime)
 {
-    game.distance += game.levelData.scrollSpeed * deltaTime;
+    game.distance = std::min(game.levelLength,
+        game.distance + game.levelData.scrollSpeed * deltaTime);
 
     const auto& spawns = game.levelData.spawns;
 
@@ -443,13 +444,23 @@ void removeOutsideEnemies(Game& game)
     enemies.erase(std::remove_if(enemies.begin(), enemies.end(),
         isEnemyOutside), enemies.end());
 }
-void checkProjectileHit(Projectile& projectile, EnemyState& enemy)
+bool isEnemyInvulnerable(const Game& game, const EnemyState& enemy)
+{
+    return enemy.type == EnemyType::Orochi
+        && !isOrochiInPosition(game, enemy);
+}
+void checkProjectileHit(const Game& game,
+    Projectile& projectile, EnemyState& enemy)
 {
     if (projectile.destroyed || enemy.health <= 0.0f) return;
 
     if (SDL_HasRectIntersectionFloat(&projectile.rect, &enemy.rect))
     {
-        enemy.health -= projectile.damage;
+        if (!isEnemyInvulnerable(game, enemy))
+        {
+            enemy.health -= projectile.damage;
+        }
+
         projectile.destroyed = true;
     }
 }
@@ -459,7 +470,7 @@ void checkProjectileCollisions(Game& game)
     {
         for (EnemyState& enemy : game.enemies)
         {
-            checkProjectileHit(projectile, enemy);
+            checkProjectileHit(game, projectile, enemy);
 
             if (projectile.destroyed) break;
         }
@@ -671,20 +682,28 @@ void moveSinusoidalProjectile(Projectile& projectile, float deltaTime)
     projectile.rect.x += -projectile.velocityY / speed * offset;
     projectile.rect.y += projectile.velocityX / speed * offset;
 }
-void fireCircularPattern(Game& game, const EnemyState& enemy)
+void fireCircularPattern(Game& game, EnemyState& enemy)
 {
+    constexpr float PI = 3.14159265f;
+
+    const int counts[] = { 24, 36, 48 };
+    const float speeds[] = { 210.0f, 240.0f, 270.0f };
+
+    int index = getOrochiPhase(enemy) - 1;
+    int count = counts[index];
+
     float x = enemy.rect.x + enemy.rect.w / 2.0f;
     float y = enemy.rect.y + enemy.rect.h / 2.0f;
 
-    constexpr float PI = 3.14159265f;
-    constexpr int projectileCount = 12;
-
-    for (int i = 0; i < projectileCount; i++)
+    for (int i = 0; i < count; i++)
     {
-        float angle = 2.0f * PI * i / projectileCount;
+        float angle = enemy.circularAngle + 2.0f * PI * i / count;
 
-        fireEnemyProjectile(game, x, y, angle, 150.0f);
+        fireEnemyProjectile(game, x, y, angle, speeds[index]);
     }
+
+    enemy.circularAngle += PI / count;
+    enemy.circularAngle = std::fmod(enemy.circularAngle, 2.0f * PI);
 }
 void fireSpiralPattern(Game& game, EnemyState& enemy)
 {
@@ -787,40 +806,50 @@ void updateOrochiPhaseOne(Game& game, EnemyState& enemy)
 {
     enemy.spiralTimer = 0.0f;
 
-    while (enemy.shootTimer >= 1.5f)
+    while (enemy.shootTimer >= 0.9f)
     {
         fireCircularPattern(game, enemy);
-        enemy.shootTimer -= 1.5f;
+        fireAimedPattern(game, enemy);
+
+        enemy.shootTimer -= 0.9f;
     }
 
-    enemy.attackWarning = enemy.shootTimer >= 1.0f;
+    enemy.attackWarning = enemy.shootTimer >= 0.5f;
 }
 void updateOrochiPhaseTwo(Game& game, EnemyState& enemy)
 {
-    while (enemy.spiralTimer >= 0.18f)
+    while (enemy.spiralTimer >= 0.09f)
     {
         fireSpiralPattern(game, enemy);
-        enemy.spiralTimer -= 0.18f;
+        enemy.spiralTimer -= 0.09f;
     }
 
-    while (enemy.shootTimer >= 3.0f)
+    while (enemy.shootTimer >= 1.3f)
     {
         fireCircularPattern(game, enemy);
-        enemy.shootTimer -= 3.0f;
+        fireAimedPattern(game, enemy);
+
+        enemy.shootTimer -= 1.3f;
     }
 
-    enemy.attackWarning = enemy.shootTimer >= 2.5f;
+    enemy.attackWarning = enemy.shootTimer >= 0.9f;
 }
 void updateOrochiPhaseThree(Game& game, EnemyState& enemy,
     float deltaTime)
 {
-    while (enemy.spiralTimer >= 0.10f)
+    while (enemy.spiralTimer >= 0.065f)
     {
         fireSpiralPattern(game, enemy);
-        enemy.spiralTimer -= 0.10f;
+        enemy.spiralTimer -= 0.065f;
     }
 
-    enemy.attackWarning = false;
+    enemy.attackWarning = enemy.shootTimer >= 1.6f;
+
+    if (enemy.burstShotsRemaining == 0
+        && enemy.shootTimer >= 2.0f)
+    {
+        fireCircularPattern(game, enemy);
+    }
 
     updateOniBurst(game, enemy, deltaTime);
 }
@@ -852,8 +881,20 @@ bool handleChaosAttack(Game& game, EnemyState& enemy,
 
     return true;
 }
-void updateOrochiShooting(Game& game, EnemyState& enemy,
-    float deltaTime)
+void updateOrochiPhase(EnemyState& enemy)
+{
+    int phase = getOrochiPhase(enemy);
+
+    if (phase == enemy.previousPhase) return;
+
+    enemy.previousPhase = phase;
+    enemy.shootTimer = 0.0f;
+    enemy.spiralTimer = 0.0f;
+    enemy.burstTimer = 0.0f;
+    enemy.burstShotsRemaining = 0;
+    enemy.attackWarning = false;
+}
+void updateOrochiShooting(Game& game, EnemyState& enemy, float deltaTime)
 {
     if (!isOrochiInPosition(game, enemy))
     {
@@ -862,8 +903,9 @@ void updateOrochiShooting(Game& game, EnemyState& enemy,
         return;
     }
 
-    if (handleChaosAttack(game, enemy, deltaTime))
-        return;
+    updateOrochiPhase(enemy);
+
+    if (handleChaosAttack(game, enemy, deltaTime)) return;
 
     enemy.spiralTimer += deltaTime;
 
@@ -1206,9 +1248,26 @@ void startNextLevel(Game& game)
 }
 bool isLevelFinished(const Game& game)
 {
-    return game.distance >= game.levelLength
-        && game.nextSpawnIndex >= game.levelData.spawns.size()
-        && game.enemies.empty();
+    if (game.distance < game.levelLength)
+        return false;
+
+    if (game.nextSpawnIndex < game.levelData.spawns.size())
+        return false;
+
+    if (!game.enemies.empty())
+        return false;
+
+    switch (game.levelData.endCondition)
+    {
+    case LevelEndCondition::Clear:
+        return true;
+
+    case LevelEndCondition::Boss:
+        return game.bossDefeated;
+
+    default:
+        return false;
+    }
 }
 void checkVictory(Game& game)
 {
@@ -1219,8 +1278,6 @@ void checkVictory(Game& game)
         startNextLevel(game);
         return;
     }
-
-    if (!game.bossDefeated) return;
 
     game.projectiles.clear();
     game.enemyProjectiles.clear();

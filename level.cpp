@@ -3,22 +3,18 @@
 #include <sstream>
 #include <cmath>
 #include <unordered_map>
+#include <algorithm>
 
-enum class LevelCommand
-{
-    Title,
-    Speed,
-    Length,
-    Spawn,
-    Unknown
-};
+enum class LevelCommand { Title, Speed, Length, Spawn, End, Unknown };
+
 LevelCommand getLevelCommand(const std::string& command)
 {
     static const std::unordered_map<std::string, LevelCommand> commands = {
-        { "TITLE", LevelCommand::Title },
-        { "SPEED", LevelCommand::Speed },
-        { "LENGTH", LevelCommand::Length },
-        { "SPAWN", LevelCommand::Spawn }
+    { "TITLE", LevelCommand::Title },
+    { "SPEED", LevelCommand::Speed },
+    { "LENGTH", LevelCommand::Length },
+    { "SPAWN", LevelCommand::Spawn },
+    { "END", LevelCommand::End }
     };
 
     auto it = commands.find(command);
@@ -102,6 +98,33 @@ bool parsePositiveNumber(std::istringstream& stream, float& value)
 
     return std::isfinite(value) && value > 0.0f;
 }
+bool parseEndCondition(std::istringstream& stream, LevelData& level,
+    std::string& message)
+{
+    static const std::unordered_map<std::string, LevelEndCondition> conditions = {
+        { "CLEAR", LevelEndCondition::Clear },
+        { "BOSS", LevelEndCondition::Boss }
+    };
+
+    std::string condition;
+    std::string extra;
+
+    if (level.endCondition != LevelEndCondition::Undefined)
+    {
+        message = "Condition END dupliquee.";
+        return false;
+    }
+
+    if (!(stream >> condition) || (stream >> extra)
+        || conditions.find(condition) == conditions.end())
+    {
+        message = "Condition END invalide (CLEAR ou BOSS).";
+        return false;
+    }
+
+    level.endCondition = conditions.at(condition);
+    return true;
+}
 bool parseLevelLine(const std::string& line, LevelData& level,
     std::string& message)
 {
@@ -132,12 +155,23 @@ bool parseLevelLine(const std::string& line, LevelData& level,
     case LevelCommand::Spawn:
         return parseSpawn(stream, level, message);
 
+    case LevelCommand::End:
+        return parseEndCondition(stream, level, message);
+
     default:
         break;
     }
 
     message = "Instruction invalide ou dupliquee : " + command;
     return false;
+}
+bool hasBoss(const LevelData& level)
+{
+    return std::any_of(level.spawns.begin(), level.spawns.end(),
+        [](const EnemySpawn& spawn)
+        {
+            return spawn.type == EnemyType::Orochi;
+        });
 }
 bool validateLevel(const LevelData& level, std::string& message)
 {
@@ -147,14 +181,30 @@ bool validateLevel(const LevelData& level, std::string& message)
         message = "Vitesse manquante.";
     else if (level.length <= 0.0f)
         message = "Longueur manquante.";
+    else if (level.endCondition == LevelEndCondition::Undefined)
+        message = "Condition END manquante.";
     else if (level.spawns.empty())
         message = "Aucun ennemi programme.";
-    else if (level.spawns.back().distance > level.length)
-        message = "Apparition apres la fin du niveau.";
+    else if (level.endCondition == LevelEndCondition::Boss && !hasBoss(level))
+        message = "END BOSS necessite la presence d'Orochi.";
     else
         return true;
 
     return false;
+}
+bool validateSpawnDistances(const LevelData& level,
+    const std::string& filename, std::string& error)
+{
+    for (const EnemySpawn& spawn : level.spawns)
+    {
+        if (spawn.distance > level.length)
+        {
+            return levelError(filename, spawn.sourceLine,
+                "Apparition apres la fin du niveau.", error);
+        }
+    }
+
+    return true;
 }
 bool loadLevel(const std::string& filename,
     LevelData& level, std::string& error)
@@ -174,8 +224,13 @@ bool loadLevel(const std::string& filename,
     {
         lineNumber++;
 
+        const auto previousSize = loadedLevel.spawns.size();
+
         if (!parseLevelLine(line, loadedLevel, message))
             return levelError(filename, lineNumber, message, error);
+
+        if (loadedLevel.spawns.size() > previousSize)
+            loadedLevel.spawns.back().sourceLine = lineNumber;
     }
 
     if (file.bad())
@@ -183,6 +238,9 @@ bool loadLevel(const std::string& filename,
 
     if (!validateLevel(loadedLevel, message))
         return levelError(filename, lineNumber, message, error);
+
+    if (!validateSpawnDistances(loadedLevel, filename, error))
+        return false;
 
     level = loadedLevel;
     return true;

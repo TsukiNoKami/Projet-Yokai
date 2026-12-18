@@ -11,7 +11,7 @@ EnemyStats getEnemyStats(EnemyType type)
     case EnemyType::Oni:
         return { 70.0f, 60.0f, 350, 50, 60, 60 };
     case EnemyType::Orochi:
-        return { 40.0f, 500.0f, 2000, 200, 160, 100 };
+        return { 40, 1500, 2000, 200, 160, 100 };
     }
     return {};
 }

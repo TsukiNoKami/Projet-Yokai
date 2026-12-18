@@ -85,3 +85,4 @@ struct Game
 Game createGame();
 void updateGame(Game& game, float deltaTime);
 int getOrochiPhase(const EnemyState& enemy);
+bool isOrochiInPosition(const Game& game, const EnemyState& enemy);

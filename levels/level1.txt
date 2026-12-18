@@ -1,6 +1,7 @@
 TITLE Sanctuaire des esprits
 SPEED 120
 LENGTH 7200
+END CLEAR
 
 # Decouverte des Kitsune
 SPAWN Kitsune 240 3
