@@ -1,6 +1,5 @@
 #pragma once
 #include "animation.h"
-#include "assets.h"
 #include <cmath>
 
 bool loadAssets(SDL_Renderer* renderer);

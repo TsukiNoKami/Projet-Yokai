@@ -1,5 +1,5 @@
 #include "jeu.h"
-#include "upgrade.h"
+#include "Upgrade.h"
 #include "boss.h"
 #include "menu.h"
 #include "audio.h"

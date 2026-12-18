@@ -654,23 +654,26 @@ void drawCredits(SDL_Renderer* renderer)
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
     const char* credits[] = {
-    "ROYAUME DES YOKAI",
-    "Conception et programmation : Andy",
-    "Projet Gaming Campus",
-    "Technologies : C++ / SDL3",
-    "Personnages et monstres : Otomusu",
-    "Effets visuels : PVFX Foundry - Nerijs"
+        "Conception et programmation : Andy",
+        "Projet Gaming Campus - C++ / SDL3",
+        "Pretresse : Tidy Forge",
+        "Kitsune : Rudy Azuma",
+        "Oni : Kelano Studio",
+        "Tengu, Orochi et decors : Otomusu",
+        "Effets sonores : Otomusu",
+        "Effets visuels : PVFX Foundry - Nerijs",
+        "Musiques : boucles synthetisees",
+        "Sources detaillees dans le README"
     };
 
     SDL_SetRenderDrawColor(renderer, 230, 230, 240, 255);
-
-    float y = 160.0f;
+    float y = 145.0f;
 
     for (const char* credit : credits)
     {
-        float x = 400.0f - SDL_strlen(credit) * 4.0f;
+        float x = 400.0f - static_cast<float>(SDL_strlen(credit)) * 4.0f;
         SDL_RenderDebugText(renderer, x, y, credit);
-        y += 45.0f;
+        y += 33.0f;
     }
 
     drawMenuButton(renderer, "ECHAP : RETOUR", 510, true);
