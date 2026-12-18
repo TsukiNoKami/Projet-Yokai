@@ -43,6 +43,8 @@ void runGameLoop(SDL_Renderer* renderer)
 
         updateGame(game, deltaTime);
 
+        updateMusic(game);
+
         game.updateTime = (SDL_GetTicksNS() - updateStart) / 1000000.0f;
 
         Uint64 renderStart = SDL_GetTicksNS();

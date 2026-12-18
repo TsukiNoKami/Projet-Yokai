@@ -9,13 +9,20 @@ void renderPlayer(SDL_Renderer* renderer, const Player& player)
 {
     if (player.invulnerabilityTimer > 0.0f)
     {
-        int blink = static_cast<int>(player.invulnerabilityTimer * 10.0f);
+        int blink = static_cast<int>(
+            player.invulnerabilityTimer * 10.0f);
 
         if (blink % 2 == 0) return;
     }
 
-    SDL_SetRenderDrawColor(renderer, 0, 229, 255, 255);
-    SDL_RenderFillRect(renderer, &player.rect);
+    const Animation& animation =
+        getActorAnimation(player.animationType);
+
+    SDL_FRect source = getAnimationSource(
+        animation, player.animation);
+
+    SDL_RenderTexture(renderer, animation.texture,
+        &source, &player.rect);
 }
 void renderProgressBar(SDL_Renderer* renderer, SDL_FRect rect,
     float progress, SDL_Color color)
@@ -26,35 +33,93 @@ void renderProgressBar(SDL_Renderer* renderer, SDL_FRect rect,
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderFillRect(renderer, &rect);
 }
+void drawHeart(SDL_Renderer* renderer, float x, float y, bool filled)
+{
+    const char* pixels[] = {
+        "0110110",
+        "1111111",
+        "1111111",
+        "0111110",
+        "0011100",
+        "0001000"
+    };
+
+    if (filled)
+        SDL_SetRenderDrawColor(renderer, 255, 55, 110, 255);
+    else
+        SDL_SetRenderDrawColor(renderer, 65, 40, 65, 255);
+
+    for (int row = 0; row < 6; row++)
+    {
+        for (int col = 0; col < 7; col++)
+        {
+            if (pixels[row][col] != '1') continue;
+
+            SDL_FRect pixel{ x + col * 3.0f,
+                y + row * 3.0f, 3.0f, 3.0f };
+
+            SDL_RenderFillRect(renderer, &pixel);
+        }
+    }
+}
 void renderHealth(SDL_Renderer* renderer, const Player& player)
 {
-    SDL_SetRenderDrawColor(renderer, 255, 38, 126, 255);
-    for (int i = 0; i < player.health; i++)
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderDebugText(renderer, 20, 15, "VITALITE");
+
+    for (int i = 0; i < player.maxHealth; i++)
     {
-        SDL_FRect heart = { 20.0f + i * 25.0f, 40.0f, 20.0f, 15.0f };
-        SDL_RenderFillRect(renderer, &heart);
+        float x = 20.0f + static_cast<float>(i) * 26.0f;
+        drawHeart(renderer, x, 30.0f, i < player.health);
     }
 }
 void renderScore(SDL_Renderer* renderer, const Game& game)
 {
-    char text[64];
-    std::snprintf(text, sizeof(text), "SCORE : %06d", game.score);
-    SDL_SetRenderDrawColor(renderer, 255, 209, 102, 255);
-    SDL_RenderDebugText(renderer, 650, 20, text);
+    char text[32];
+    std::snprintf(text, sizeof(text), "%06d", game.score);
+
+    SDL_SetRenderDrawColor(renderer, 200, 200, 220, 255);
+    SDL_RenderDebugText(renderer, 700, 12, "SCORE");
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_SetRenderScale(renderer, 2.0f, 2.0f);
+    SDL_RenderDebugText(renderer, 342, 14, text);
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 }
 void renderLevel(SDL_Renderer* renderer, const Game& game)
 {
-    char text[64];
-    std::snprintf(text, sizeof(text), "NIVEAU %d", game.level);
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-    SDL_RenderDebugText(renderer, 365, 20, text);
-    renderProgressBar(renderer, { 280, 40, 240, 8 },
-        game.distance / game.levelLength, { 0, 229, 255, 255 });
+    const char* title = game.level == 1
+        ? "SANCTUAIRE DES ESPRITS"
+        : "ROYAUME DES TENEBRES";
+
+    float x = 400.0f - static_cast<float>(SDL_strlen(title)) * 4.0f;
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderDebugText(renderer, x, 15, title);
+
+    renderProgressBar(renderer, { 280, 35, 240, 6 },
+        game.distance / game.levelLength, { 255, 215, 100, 255 });
 }
 void renderExperience(SDL_Renderer* renderer, const Player& player)
 {
-    float progress = static_cast<float>(player.experience) / player.experienceRequired;
-    renderProgressBar(renderer, { 280, 575, 240, 8 }, progress, { 151, 71, 255, 255 });
+    char text[32];
+
+    std::snprintf(text, sizeof(text),
+        "RANG SPIRITUEL %02d", player.upgradeLevel);
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderDebugText(renderer, 332, 552, text);
+
+    float progress = static_cast<float>(player.experience)
+        / static_cast<float>(player.experienceRequired);
+
+    renderProgressBar(renderer, { 200, 570, 400, 10 },
+        progress, { 151, 71, 255, 255 });
+
+    SDL_FRect border{ 200, 570, 400, 10 };
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderRect(renderer, &border);
 }
 void renderHUD(SDL_Renderer* renderer, const Game& game)
 {
@@ -116,16 +181,75 @@ SDL_Color getEnemyColor(EnemyType type)
 
     return { 255, 255, 255, 255 };
 }
+void drawActor(SDL_Renderer* renderer, ActorType type,
+    SDL_FRect source, SDL_FRect destination, double angle = 0.0)
+{
+    SDL_Texture* texture = getActorAnimation(type).texture;
+
+    SDL_RenderTextureRotated(renderer, texture, &source,
+        &destination, angle, nullptr, SDL_FLIP_NONE);
+}
+SDL_FRect getKitsuneFrame(const EnemyState& enemy, bool vertical)
+{
+    constexpr int cycle[] = { 0, 1, 2, 1 };
+
+    int index = static_cast<int>(enemy.movementTime * 9.0f) % 4;
+    float y = vertical ? 0.0f : 64.0f;
+
+    return { cycle[index] * 64.0f, y, 64, 64 };
+}
+SDL_FRect getOniFrame(const EnemyState& enemy, bool vertical)
+{
+    bool entering = vertical ? enemy.rect.y < 120.0f
+        : enemy.rect.x > WINDOW_WIDTH - enemy.rect.w - 120.0f;
+
+    int row = entering ? 1 : 0;
+    int frame = static_cast<int>(enemy.movementTime * 8.0f) % 4;
+
+    if (enemy.burstShotsRemaining > 0)
+    {
+        row = 2;
+        frame = static_cast<int>(enemy.shootTimer * 16.0f) % 5;
+    }
+
+    return { frame * 64.0f, row * 64.0f, 64, 64 };
+}
+void renderOrochiSprite(SDL_Renderer* renderer,
+    SDL_FRect rect, float wave)
+{
+    rect.y -= wave * 2.0f;
+    rect.h += wave * 2.0f;
+
+    drawActor(renderer, ActorType::Orochi,
+        { 38, 116, 686, 531 }, rect);
+}
 void renderEnemies(SDL_Renderer* renderer, const Game& game)
 {
+    bool vertical = game.direction == ScrollDirection::Vertical;
     for (const EnemyState& enemy : game.enemies)
     {
-        SDL_Color color = getEnemyColor(enemy.type);
+        SDL_FRect rect = enemy.rect;
+        float wave = std::sin(enemy.movementTime * 4.0f);
 
-        SDL_SetRenderDrawColor(renderer,
-            color.r, color.g, color.b, color.a);
-
-        SDL_RenderFillRect(renderer, &enemy.rect);
+        switch (enemy.type)
+        {
+        case EnemyType::Kitsune:
+            drawActor(renderer, ActorType::Kitsune,
+                getKitsuneFrame(enemy, vertical), rect);
+            break;
+        case EnemyType::Oni:
+            drawActor(renderer, ActorType::Oni,
+                getOniFrame(enemy, vertical), rect);
+            break;
+        case EnemyType::Tengu:
+            rect.y += wave * 2.0f;
+            drawActor(renderer, ActorType::Tengu,
+                { 120, 56, 898, 1026 }, rect);
+            break;
+        case EnemyType::Orochi:
+            renderOrochiSprite(renderer, rect, wave);
+            break;
+        }
     }
 }
 float getProjectileScale(VfxType type)
@@ -333,37 +457,52 @@ void drawOrochiWarning(SDL_Renderer* renderer, const EnemyState& enemy)
         SDL_RenderRect(renderer, &aura);
     }
 }
+void drawBossBar(SDL_Renderer* renderer, const EnemyState& enemy)
+{
+    float ratio = static_cast<float>(enemy.health)
+        / static_cast<float>(enemy.maxHealth);
+
+    SDL_Color color = getOrochiPhaseColor(enemy);
+
+    SDL_FRect background{ 180, 75, 440, 14 };
+    SDL_FRect healthBar{ 180, 75, 440 * ratio, 14 };
+
+    SDL_SetRenderDrawColor(renderer, 25, 10, 30, 255);
+    SDL_RenderFillRect(renderer, &background);
+
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
+    SDL_RenderFillRect(renderer, &healthBar);
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_RenderRect(renderer, &background);
+
+    SDL_RenderLine(renderer, 290, 75, 290, 89);
+    SDL_RenderLine(renderer, 400, 75, 400, 89);
+}
+void drawBossTitle(SDL_Renderer* renderer, const EnemyState& enemy)
+{
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+
+    SDL_RenderDebugText(renderer, 336, 60, "YAMATA NO OROCHI");
+
+    SDL_RenderDebugTextFormat(renderer, 635, 78,
+        "PHASE %d/3", getOrochiPhase(enemy));
+}
 void drawBossHealthBar(SDL_Renderer* renderer, const Game& game)
 {
     for (const EnemyState& enemy : game.enemies)
     {
-        if (enemy.type != EnemyType::Orochi)
-            continue;
+        if (enemy.type != EnemyType::Orochi) continue;
 
-        float ratio = static_cast<float>(enemy.health) / enemy.maxHealth;
-        SDL_Color color = getOrochiPhaseColor(enemy);
-
-        SDL_FRect background = { 200.0f, 65.0f, 400.0f, 18.0f };
-        SDL_FRect healthBar = { 200.0f, 65.0f, 400.0f * ratio, 18.0f };
-
-        SDL_SetRenderDrawColor(renderer, 50, 20, 20, 255);
-        SDL_RenderFillRect(renderer, &background);
-
-        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
-        SDL_RenderFillRect(renderer, &healthBar);
-
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_RenderRect(renderer, &background);
-        SDL_RenderDebugText(renderer, 376.0f, 50.0f, "OROCHI");
-
-        SDL_RenderDebugTextFormat(renderer, 610.0f, 70.0f,
-            "PHASE %d", getOrochiPhase(enemy));
+        drawBossBar(renderer, enemy);
+        drawBossTitle(renderer, enemy);
 
         if (!isOrochiInPosition(game, enemy))
             drawOrochiShield(renderer, enemy);
 
         drawOrochiWarning(renderer, enemy);
         drawChaosWarning(renderer, enemy);
+
         break;
     }
 }
@@ -395,33 +534,64 @@ void drawLevelError(SDL_Renderer* renderer, const Game& game)
     SDL_RenderDebugText(renderer, 40, 450,
         "Corrigez le fichier TXT puis selectionnez JOUER.");
 }
+void drawMenuBackground(SDL_Renderer* renderer)
+{
+    SDL_Texture* texture = getBackgroundTexture(2);
+    SDL_FRect screen{ 0, 0, 800, 600 };
+
+    if (texture)
+        SDL_RenderTexture(renderer, texture, nullptr, &screen);
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 5, 5, 15, 155);
+    SDL_RenderFillRect(renderer, &screen);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
+void drawMenuButton(SDL_Renderer* renderer,
+    const char* text, float y, bool selected)
+{
+    SDL_FRect button{ 280, y, 240, 40 };
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 10, 10, 25, 210);
+    SDL_RenderFillRect(renderer, &button);
+
+    if (selected)
+        SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    else
+        SDL_SetRenderDrawColor(renderer, 110, 110, 140, 255);
+
+    SDL_RenderRect(renderer, &button);
+
+    float x = 400.0f - SDL_strlen(text) * 4.0f;
+
+    SDL_RenderDebugText(renderer, x, y + 16.0f, text);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
 void drawMainMenu(SDL_Renderer* renderer, const Game& game)
 {
+    drawMenuBackground(renderer);
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_SetRenderScale(renderer, 2.0f, 2.0f);
+    SDL_RenderDebugText(renderer, 132, 65, "ROYAUME DES YOKAI");
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+
+    SDL_SetRenderDrawColor(renderer, 220, 220, 240, 255);
+    SDL_RenderDebugText(renderer, 316, 175, "LA LEGENDE DES ESPRITS");
+
     const char* options[] = {
         "JOUER", "COMMANDES", "CREDITS", "QUITTER"
     };
 
-    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
-    SDL_RenderDebugText(renderer, 332, 150, "ROYAUME DES YOKAI");
-
     for (int i = 0; i < 4; i++)
     {
-        bool selected = game.selectedMenu == i;
-        float y = 250.0f + i * 40.0f;
-
-        if (selected)
-            SDL_SetRenderDrawColor(renderer, 0, 220, 255, 255);
-        else
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-
-        SDL_RenderDebugText(renderer, 360, y, options[i]);
-
-        if (selected)
-            SDL_RenderDebugText(renderer, 340, y, ">");
+        float y = 235.0f + static_cast<float>(i) * 52.0f;
+        drawMenuButton(renderer, options[i], y, game.selectedMenu == i);
     }
 
-    SDL_SetRenderDrawColor(renderer, 150, 150, 150, 255);
-    SDL_RenderDebugText(renderer, 292, 500, "Z/S : NAVIGATION - ENTREE : OK");
+    SDL_SetRenderDrawColor(renderer, 200, 200, 220, 255);
+    SDL_RenderDebugText(renderer, 284, 540, "Z/S : NAVIGATION - ENTREE : OK");
 
     drawLevelError(renderer, game);
 }
@@ -430,32 +600,25 @@ void drawPauseMenu(SDL_Renderer* renderer, const Game& game)
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 180);
     SDL_RenderFillRect(renderer, nullptr);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 
     SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
-    SDL_RenderDebugText(renderer, 380, 200, "PAUSE");
+    SDL_SetRenderScale(renderer, 2.0f, 2.0f);
+    SDL_RenderDebugText(renderer, 180, 90, "PAUSE");
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
-    const char* options[] = { "REPRENDRE", "MENU PRINCIPAL" };
+    drawMenuButton(renderer, "REPRENDRE", 260, game.selectedPause == 0);
+    drawMenuButton(renderer, "MENU PRINCIPAL", 312, game.selectedPause == 1);
 
-    for (int i = 0; i < 2; i++)
-    {
-        bool selected = game.selectedPause == i;
-
-        SDL_SetRenderDrawColor(renderer,
-            selected ? 0 : 255, 255, 255, 255);
-
-        SDL_RenderDebugText(renderer, 344, 280.0f + i * 40.0f, options[i]);
-
-        if (selected)
-            SDL_RenderDebugText(renderer, 324, 280.0f + i * 40.0f, ">");
-    }
-
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, 200, 200, 220, 255);
+    SDL_RenderDebugText(renderer, 288, 430, "ECHAP : REPRENDRE LA PARTIE");
 }
-
 void drawControls(SDL_Renderer* renderer)
 {
+    drawMenuBackground(renderer);
+
     SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
-    SDL_RenderDebugText(renderer, 364, 100, "COMMANDES");
+    SDL_RenderDebugText(renderer, 364, 80, "COMMANDES");
 
     const char* controls[] = {
         "Z Q S D       : Deplacement",
@@ -465,16 +628,52 @@ void drawControls(SDL_Renderer* renderer)
         "ECHAP         : Pause / Reprendre",
         "Z / S         : Navigation menu",
         "Q / D         : Choix amelioration",
-        "ENTREE        : Validation"
+        "ENTREE        : Validation",
+        "F3            : Mode debug"
     };
 
     SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
 
-    for (int i = 0; i < 8; i++)
-        SDL_RenderDebugText(renderer, 250, 180.0f + i * 35.0f, controls[i]);
+    float y = 150.0f;
 
-    SDL_SetRenderDrawColor(renderer, 150, 150, 150, 255);
-    SDL_RenderDebugText(renderer, 304, 520, "ECHAP : RETOUR AU MENU");
+    for (const char* command : controls)
+    {
+        SDL_RenderDebugText(renderer, 250, y, command);
+        y += 35.0f;
+    }
+
+    drawMenuButton(renderer, "ECHAP : RETOUR", 510, true);
+}
+void drawCredits(SDL_Renderer* renderer)
+{
+    drawMenuBackground(renderer);
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_SetRenderScale(renderer, 2.0f, 2.0f);
+    SDL_RenderDebugText(renderer, 172, 45, "CREDITS");
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+
+    const char* credits[] = {
+    "ROYAUME DES YOKAI",
+    "Conception et programmation : Andy",
+    "Projet Gaming Campus",
+    "Technologies : C++ / SDL3",
+    "Personnages et monstres : Otomusu",
+    "Effets visuels : PVFX Foundry - Nerijs"
+    };
+
+    SDL_SetRenderDrawColor(renderer, 230, 230, 240, 255);
+
+    float y = 160.0f;
+
+    for (const char* credit : credits)
+    {
+        float x = 400.0f - SDL_strlen(credit) * 4.0f;
+        SDL_RenderDebugText(renderer, x, y, credit);
+        y += 45.0f;
+    }
+
+    drawMenuButton(renderer, "ECHAP : RETOUR", 510, true);
 }
 const char* getEnemyName(EnemyType type)
 {
@@ -538,29 +737,57 @@ void drawDebug(SDL_Renderer* renderer, const Game& game)
 }
 void drawFarBackground(SDL_Renderer* renderer, const Game& game)
 {
-    SDL_SetRenderDrawColor(renderer, 25, 30, 55, 255);
+    SDL_Texture* texture = getBackgroundTexture(game.level);
 
-    for (int i = 0; i < 6; i++)
+    float progress = game.farBackgroundOffset;
+    bool vertical = game.direction == ScrollDirection::Vertical;
+
+    float height = vertical ? WINDOW_HEIGHT + 180.0f : WINDOW_HEIGHT;
+    float width = height * texture->w / texture->h;
+
+    float x = (WINDOW_WIDTH - width)
+        * (vertical ? 0.5f : progress);
+
+    float y = (WINDOW_HEIGHT - height) * (1.0f - progress);
+
+    SDL_FRect destination{ x, y, width, height };
+
+    SDL_RenderTexture(renderer, texture, nullptr, &destination);
+}
+void drawSakuraPetals(SDL_Renderer* renderer, const Game& game)
+{
+    float time = game.elapsedTime;
+
+    for (int i = 0; i < 40; i++)
     {
-        float x = i * 200.0f - game.farBackgroundOffset;
+        float index = static_cast<float>(i);
+        float speed = 35.0f + (i % 5) * 6.0f;
 
-        SDL_FRect mountain = { x, 120.0f, 140.0f, 480.0f };
+        float x = index * 137.0f + time * 12.0f;
+        float y = index * 83.0f + time * speed;
 
-        SDL_RenderFillRect(renderer, &mountain);
+        x += std::sin(time * 1.5f + index) * 10.0f;
+
+        x = std::fmod(x + 800.0f, 800.0f);
+        y = std::fmod(y, 600.0f);
+
+        float size = 2.0f + (i % 3) * 0.7f;
+
+        SDL_SetRenderDrawColor(renderer, 255, 155, 195, 190);
+
+        SDL_FRect petal{ x, y, size, size * 0.6f };
+        SDL_RenderFillRect(renderer, &petal);
     }
 }
 void drawNearBackground(SDL_Renderer* renderer, const Game& game)
 {
-    SDL_SetRenderDrawColor(renderer, 40, 45, 70, 255);
+    if (game.level != 1) return;
 
-    for (int i = 0; i < 7; i++)
-    {
-        float x = i * 160.0f - game.nearBackgroundOffset;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-        SDL_FRect pillar = { x, 350.0f, 45.0f, 250.0f };
+    drawSakuraPetals(renderer, game);
 
-        SDL_RenderFillRect(renderer, &pillar);
-    }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 void drawParallax(SDL_Renderer* renderer, const Game& game)
 {
@@ -570,49 +797,49 @@ void drawParallax(SDL_Renderer* renderer, const Game& game)
 void drawEndTitle(SDL_Renderer* renderer, const Game& game)
 {
     bool victory = game.state == GameState::Victory;
+    const char* title = victory ? "VICTOIRE" : "DEFAITE";
 
-    if (victory)
-        SDL_SetRenderDrawColor(renderer, 80, 255, 150, 255);
-    else
-        SDL_SetRenderDrawColor(renderer, 255, 70, 70, 255);
+    SDL_Color color = victory
+        ? SDL_Color{ 255, 215, 100, 255 }
+    : SDL_Color{ 255, 70, 90, 255 };
 
-    SDL_RenderDebugText(renderer, 368, 150,
-        victory ? "VICTOIRE" : "DEFAITE");
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
+    SDL_SetRenderScale(renderer, 3.0f, 3.0f);
 
-    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+    float x = 400.0f / 3.0f - SDL_strlen(title) * 4.0f;
+    SDL_RenderDebugText(renderer, x, 45, title);
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
 
-    SDL_RenderDebugTextFormat(renderer, 344, 200,
-        "Score final : %d", game.score);
+    const char* subtitle = victory
+        ? "LE ROYAUME DES ESPRITS EST LIBERE"
+        : "LES TENEBRES ONT TRIOMPHE";
+
+    SDL_RenderDebugText(renderer,
+        400.0f - SDL_strlen(subtitle) * 4.0f, 190, subtitle);
 }
 void drawEndOptions(SDL_Renderer* renderer, const Game& game)
 {
-    const char* options[] = {
-        "Rejouer",
-        "Menu principal"
-    };
-
-    for (int i = 0; i < 2; i++)
-    {
-        bool selected = game.selectedEndMenu == i;
-
-        if (selected)
-            SDL_SetRenderDrawColor(renderer, 0, 255, 255, 255);
-        else
-            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-
-        SDL_RenderDebugText(renderer, 340,
-            300.0f + i * 40.0f, options[i]);
-    }
+    drawMenuButton(renderer, "REJOUER", 330, game.selectedEndMenu == 0);
+    drawMenuButton(renderer, "MENU PRINCIPAL", 382, game.selectedEndMenu == 1);
 }
 void drawEndMenu(SDL_Renderer* renderer, const Game& game)
 {
+    drawMenuBackground(renderer);
     drawEndTitle(renderer, game);
+
+    SDL_SetRenderDrawColor(renderer, 220, 220, 240, 255);
+    SDL_RenderDebugText(renderer, 356, 235, "SCORE FINAL");
+
+    SDL_SetRenderDrawColor(renderer, 255, 215, 100, 255);
+    SDL_SetRenderScale(renderer, 2.0f, 2.0f);
+    SDL_RenderDebugTextFormat(renderer, 176, 132, "%06d", game.score);
+    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+
     drawEndOptions(renderer, game);
 
-    SDL_SetRenderDrawColor(renderer, 150, 150, 150, 255);
-
-    SDL_RenderDebugText(renderer, 288, 500,
-        "Z/S : Naviguer | Entree : Valider");
+    SDL_SetRenderDrawColor(renderer, 200, 200, 220, 255);
+    SDL_RenderDebugText(renderer, 284, 540,
+        "Z/S : NAVIGATION - ENTREE : OK");
 }
 void renderFrame(SDL_Renderer* renderer, const Game& game)
 {
@@ -629,6 +856,13 @@ void renderFrame(SDL_Renderer* renderer, const Game& game)
     if (game.state == GameState::Controls)
     {
         drawControls(renderer);
+        SDL_RenderPresent(renderer);
+        return;
+    }
+
+    if (game.state == GameState::Credits)
+    {
+        drawCredits(renderer);
         SDL_RenderPresent(renderer);
         return;
     }

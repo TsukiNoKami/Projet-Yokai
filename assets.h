@@ -32,3 +32,6 @@ enum class EffectType {
 	Count
 };
 const Animation& getEffectAnimation(EffectType type);
+enum class ActorType { Idle, Walk, Kitsune, Oni, Tengu, Orochi, Count };
+const Animation& getActorAnimation(ActorType type);
+SDL_Texture* getBackgroundTexture(int level);

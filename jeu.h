@@ -54,6 +54,8 @@ struct Player
     float projectileSpeed = 550.0f;
     float invulnerabilityTimer = 0.0f;
     float shootCooldown = 0.0f;
+    AnimationState animation{};
+    ActorType animationType = ActorType::Idle;
 };
 
 struct Game
@@ -104,3 +106,5 @@ Game createGame();
 void updateGame(Game& game, float deltaTime);
 int getOrochiPhase(const EnemyState& enemy);
 bool isOrochiInPosition(const Game& game, const EnemyState& enemy);
+void spawnEnemyCast(Game& game, const EnemyState& enemy,
+    EffectType type, float angle);

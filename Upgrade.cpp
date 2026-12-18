@@ -1,4 +1,5 @@
 #include "upgrade.h"
+#include "audio.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -31,8 +32,8 @@ float getUpgradeBaseValue(UpgradeType type)
 {
     switch (type)
     {
-    case UpgradeType::Damage: return 1.0f;
-    case UpgradeType::AttackSpeed: return 0.25f;
+    case UpgradeType::Damage: return 2.0f;
+    case UpgradeType::AttackSpeed: return 0.5f;
     case UpgradeType::MovementSpeed: return 10.0f;
     case UpgradeType::MaxHealth: return 1.0f;
     case UpgradeType::Multishot: return 1.0f;
@@ -40,25 +41,19 @@ float getUpgradeBaseValue(UpgradeType type)
 
     return 0.0f;
 }
-Upgrade createRandomUpgrade(UpgradeType type)
+Upgrade createRandomUpgrade(UpgradeType type, Rarity rarity)
 {
     Upgrade upgrade{};
     upgrade.type = type;
-    upgrade.rarity = getRandomRarity();
-
-    if (type == UpgradeType::Multishot
-        && upgrade.rarity < Rarity::Rare)
-    {
-        upgrade.rarity = Rarity::Rare;
-    }
+    upgrade.rarity = rarity;
 
     upgrade.value = getUpgradeBaseValue(type)
-        * getRarityMultiplier(upgrade.rarity);
+        * getRarityMultiplier(rarity);
 
     if (type == UpgradeType::Multishot)
-        upgrade.value = getRarityMultiplier(upgrade.rarity) - 0.5f;
+        upgrade.value = rarity == Rarity::Legendary ? 2.0f : 1.0f;
 
-    if (type == UpgradeType::MaxHealth || type == UpgradeType::Multishot)
+    if (type == UpgradeType::MaxHealth)
         upgrade.value = std::round(upgrade.value);
 
     return upgrade;
@@ -114,12 +109,20 @@ std::vector<UpgradeType> getAvailableUpgradeTypes(const Game& game)
 }
 Upgrade createAvailableUpgrade(const Game& game)
 {
-    const auto types = getAvailableUpgradeTypes(game);
+    auto types = getAvailableUpgradeTypes(game);
+    Rarity rarity = getRandomRarity();
+
+    if (rarity < Rarity::Rare)
+    {
+        types.erase(std::remove(types.begin(), types.end(),
+            UpgradeType::Multishot), types.end());
+    }
 
     if (types.empty())
-        return createRandomUpgrade(UpgradeType::Damage);
+        return createRandomUpgrade(UpgradeType::Damage, rarity);
 
-    return createRandomUpgrade(types[std::rand() % types.size()]);
+    return createRandomUpgrade(
+        types[std::rand() % types.size()], rarity);
 }
 void generateUpgrades(Game& game)
 {
@@ -142,6 +145,7 @@ void checkLevelUp(Game& game)
     {
         player.experience -= player.experienceRequired;
         player.upgradeLevel++;
+        playEventSound(SoundEvent::LevelUp);
 
         player.experienceRequired = static_cast<int>(
             player.experienceRequired * 1.40f);
@@ -192,6 +196,10 @@ void selectUpgrade(Game& game, int index)
     if (index >= static_cast<int>(game.availableUpgrades.size())) return;
 
     applyUpgrade(game.player, game.availableUpgrades[index]);
+    const SDL_FRect& rect = game.player.rect;
+
+    spawnEffect(game.effects, getEffectAnimation(EffectType::RadiantBurst),
+        rect.x + rect.w / 2.0f, rect.y + rect.h / 2.0f, 1.0f);
 
     game.availableUpgrades.clear();
     game.player.invulnerabilityTimer = 2.0f;

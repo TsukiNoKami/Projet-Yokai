@@ -9,6 +9,8 @@ namespace
     Animation frozenChill;
     Animation enemyShots[static_cast<int>(VfxType::Count)];
     Animation effects[static_cast<int>(EffectType::Count)];
+    Animation actors[static_cast<int>(ActorType::Count)];
+    Animation backgrounds[2];
 }
 struct EffectData
 {
@@ -211,6 +213,60 @@ void colorImpactEffects()
         effects[static_cast<int>(EffectType::ArcaneImpact)].texture,
         255, 80, 255);
 }
+const Animation& getActorAnimation(ActorType type)
+{
+    return actors[static_cast<int>(type)];
+}
+void configurePlayerAnimation(ActorType type, float fps)
+{
+    Animation& animation = actors[static_cast<int>(type)];
+
+    animation.frameWidth = 32;
+    animation.frameHeight = 32;
+    animation.frameCount = 4;
+    animation.columns = 4;
+    animation.frameDuration = 1.0f / fps;
+    animation.loop = true;
+}
+bool loadActorSprites(SDL_Renderer* renderer)
+{
+    const char* names[] = {
+        "idle.png", "walk.png", "kitsune.png",
+        "oni.png", "tengu.png", "orochi.png"
+    };
+
+    for (int i = 0; i < static_cast<int>(ActorType::Count); i++)
+    {
+        std::string path = "assets/sprites/actors/";
+        path += names[i];
+
+        if (!loadAnimation(renderer, actors[i], path.c_str()))
+            return false;
+    }
+
+    configurePlayerAnimation(ActorType::Idle, 6.0f);
+    configurePlayerAnimation(ActorType::Walk, 8.0f);
+
+    return true;
+}
+SDL_Texture* getBackgroundTexture(int level)
+{
+    return backgrounds[level == 1 ? 0 : 1].texture;
+}
+
+bool loadBackgrounds(SDL_Renderer* renderer)
+{
+    if (!loadAnimation(renderer, backgrounds[0],
+        "assets/backgrounds/level1.png")
+        || !loadAnimation(renderer, backgrounds[1],
+            "assets/backgrounds/level2.png"))
+        return false;
+
+    for (Animation& bg : backgrounds)
+        SDL_SetTextureColorMod(bg.texture, 115, 110, 150);
+
+    return true;
+}
 bool loadAssets(SDL_Renderer* renderer)
 {
     iceShard.frameWidth = 68;
@@ -225,7 +281,9 @@ bool loadAssets(SDL_Renderer* renderer)
         "assets/vfx/projectiles/ice-shard-flight/sprite-sheet.png")
         || !loadPlayerEffects(renderer)
         || !loadEnemyEffects(renderer)
-        || !loadAdditionalEffects(renderer))
+        || !loadAdditionalEffects(renderer)
+        || !loadActorSprites(renderer)
+        || !loadBackgrounds(renderer))
     {
         return false;
     }
@@ -287,5 +345,17 @@ void destroyAssets()
     {
         SDL_DestroyTexture(animation.texture);
         animation.texture = nullptr;
+    }
+
+    for (Animation& actor : actors)
+    {
+        SDL_DestroyTexture(actor.texture);
+        actor.texture = nullptr;
+    }
+
+    for (Animation& bg : backgrounds)
+    {
+        SDL_DestroyTexture(bg.texture);
+        bg.texture = nullptr;
     }
 }

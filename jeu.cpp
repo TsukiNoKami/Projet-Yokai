@@ -42,11 +42,10 @@ bool validateAllLevels(Game& game)
 Game createGame()
 {
     Game game{};
+
     game.player.rect = { 380.0f, 500.0f, 40.0f, 40.0f };
     game.player.speed = 300.0f;
-    game.direction = ScrollDirection::Horizontal;
-    game.player.rect.x = 60.0f;
-    game.player.rect.y = 280.0f;
+    game.direction = ScrollDirection::Vertical;
 
     if (!validateAllLevels(game))
         return game;
@@ -60,8 +59,26 @@ void keepPlayerInBounds(Player& player)
     player.rect.x = std::clamp(player.rect.x, 0.0f, WINDOW_WIDTH - player.rect.w);
     player.rect.y = std::clamp(player.rect.y, 0.0f, WINDOW_HEIGHT - player.rect.h);
 }
+void updatePlayerAnimation(Player& player, bool moving, float deltaTime)
+{
+    ActorType type = moving ? ActorType::Walk : ActorType::Idle;
+
+    if (player.animationType != type)
+    {
+        player.animationType = type;
+        player.animation = {};
+    }
+
+    updateAnimation(player.animation,
+        getActorAnimation(type), deltaTime);
+}
 void movePlayer(Player& player, float deltaTime)
 {
+    SDL_FRect previousRect = player.rect;
+    keepPlayerInBounds(player);
+    bool moving = player.rect.x != previousRect.x
+        || player.rect.y != previousRect.y;
+    updatePlayerAnimation(player, moving, deltaTime);
     const bool* keys = SDL_GetKeyboardState(nullptr);
     float x = 0.0f;
     float y = 0.0f;
@@ -357,7 +374,10 @@ void spawnScheduledEnemy(Game& game, const EnemySpawn& spawn)
     }
 
     if (spawn.type == EnemyType::Orochi)
+    {
         game.bossSpawned = true;
+        playEventSound(SoundEvent::Boss);
+    }
 }
 void updateEnemySpawn(Game& game, float deltaTime)
 {
@@ -506,15 +526,36 @@ bool isProjectileDestroyed(const Projectile& projectile)
 {
     return projectile.destroyed;
 }
+EffectType getEnemyDeathEffect(EnemyType type)
+{
+    switch (type)
+    {
+    case EnemyType::Kitsune: return EffectType::FireImpact;
+    case EnemyType::Tengu: return EffectType::ShurikenImpact;
+    case EnemyType::Oni: return EffectType::ShadowImpact;
+    case EnemyType::Orochi: return EffectType::RadiantBurst;
+    }
+
+    return EffectType::HitSpark;
+}
 void spawnEnemyDeathEffect(Game& game, const EnemyState& enemy)
 {
     float x = enemy.rect.x + enemy.rect.w / 2.0f;
-    float y = enemy.rect.y + enemy.rect.h;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
 
-    float scale = enemy.rect.h / 48.0f;
+    EffectType type = getEnemyDeathEffect(enemy.type);
+    const Animation& animation = getEffectAnimation(type);
 
-    spawnEffect(game.effects, getFrozenChillAnimation(),
-        x, y, scale);
+    float scale = enemy.rect.h / animation.frameHeight * 1.4f;
+
+    spawnEffect(game.effects, animation, x, y, scale);
+
+    if (enemy.type == EnemyType::Orochi)
+    {
+        spawnEffect(game.effects,
+            getEffectAnimation(EffectType::Shockwave),
+            x, y, 2.5f);
+    }
 }
 void removeDestroyedProjectiles(Game& game)
 {
@@ -560,6 +601,10 @@ void damagePlayer(Game& game)
     if (player.invulnerabilityTimer > 0.0f) return;
 
     player.health--;
+    playEventSound(SoundEvent::Damage);
+    spawnEffect(game.effects, getEffectAnimation(EffectType::HitSpark),
+        player.rect.x + player.rect.w / 2.0f,
+        player.rect.y + player.rect.h / 2.0f, 0.8f);
     player.invulnerabilityTimer = 2.0f;
 
     if (player.health <= 0)
@@ -628,12 +673,22 @@ float getAngleToPlayer(const Game& game, const EnemyState& enemy)
 
     return std::atan2(playerY - enemyY, playerX - enemyX);
 }
+void spawnEnemyCast(Game& game, const EnemyState& enemy,
+    EffectType type, float angle)
+{
+    float x = enemy.rect.x + enemy.rect.w / 2.0f;
+    float y = enemy.rect.y + enemy.rect.h / 2.0f;
+
+    spawnEffect(game.effects, getEffectAnimation(type),
+        x, y, 0.8f, angle * 57.295779513);
+}
 void fireFanPattern(Game& game, const EnemyState& enemy)
 {
     float x = enemy.rect.x + enemy.rect.w / 2.0f;
     float y = enemy.rect.y + enemy.rect.h / 2.0f;
 
     float angle = getAngleToPlayer(game, enemy);
+    spawnEnemyCast(game, enemy, EffectType::FireCast, angle);
 
     int projectileCount = 3;
     float spread = 0.30f;
@@ -651,23 +706,31 @@ void fireAimedPattern(Game& game, const EnemyState& enemy)
 {
     float x = enemy.rect.x + enemy.rect.w / 2.0f;
     float y = enemy.rect.y + enemy.rect.h / 2.0f;
-
     float angle = getAngleToPlayer(game, enemy);
 
-    VfxType type = enemy.type == EnemyType::Orochi
+    bool isBoss = enemy.type == EnemyType::Orochi;
+
+    VfxType type = isBoss
         ? VfxType::Arcane : VfxType::Shadow;
+
+    EffectType cast = isBoss
+        ? EffectType::ArcaneCast : EffectType::ShadowCast;
+
+    spawnEnemyCast(game, enemy, cast, angle);
 
     fireEnemyProjectile(game, x, y, angle, 300.0f, type);
 }
 void updateOniBurst(Game& game, EnemyState& enemy,
     float deltaTime)
 {
+    float interval = enemy.type == EnemyType::Orochi ? 3.2f : 2.0f;
+
     if (enemy.burstShotsRemaining == 0)
     {
-        if (enemy.shootTimer < 2.0f)
+        if (enemy.shootTimer < interval)
             return;
 
-        enemy.shootTimer -= 2.0f;
+        enemy.shootTimer -= interval;
         enemy.burstShotsRemaining = 3;
         enemy.burstTimer = -enemy.shootTimer;
     }
@@ -853,6 +916,8 @@ void resetLevel(Game& game)
     game.elapsedTime = 0.0f;
     game.nextSpawnIndex = 0;
     game.enemySpawnTimer = 0.0f;
+    game.farBackgroundOffset = 0.0f;
+    game.nearBackgroundOffset = 0.0f;
 
     game.bossSpawned = false;
     game.bossDefeated = false;
@@ -920,6 +985,28 @@ void checkVictory(Game& game)
     game.enemyProjectiles.clear();
     game.state = GameState::Victory;
 }
+bool handleLevelEnd(Game& game)
+{
+    if (!isLevelFinished(game)) return false;
+
+    if (game.bossDefeated)
+    {
+        game.projectiles.clear();
+        game.enemyProjectiles.clear();
+
+        const auto* burst = &getEffectAnimation(EffectType::RadiantBurst);
+        const auto* wave = &getEffectAnimation(EffectType::Shockwave);
+
+        for (const VisualEffect& effect : game.effects)
+        {
+            if (effect.animation == burst || effect.animation == wave)
+                return true;
+        }
+    }
+
+    checkVictory(game);
+    return true;
+}
 void updateDebug(Game& game, float deltaTime)
 {
     const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -934,16 +1021,19 @@ void updateDebug(Game& game, float deltaTime)
 }
 void updateParallax(Game& game, float deltaTime)
 {
-    float speed = game.levelData.scrollSpeed;
+    float length = std::max(1.0f, game.levelLength);
 
-    game.farBackgroundOffset += speed * 0.2f * deltaTime;
-    game.nearBackgroundOffset += speed * 0.6f * deltaTime;
+    game.farBackgroundOffset = std::clamp(
+        game.distance / length, 0.0f, 1.0f);
 
-    game.farBackgroundOffset = std::fmod(
-        game.farBackgroundOffset, 200.0f);
+    float speed = game.levelData.scrollSpeed * 0.6f;
+
+    float period = static_cast<float>(
+        game.direction == ScrollDirection::Vertical
+        ? WINDOW_HEIGHT : WINDOW_WIDTH);
 
     game.nearBackgroundOffset = std::fmod(
-        game.nearBackgroundOffset, 160.0f);
+        game.nearBackgroundOffset + speed * deltaTime, period);
 }
 void updateAttachedEffects(Game& game)
 {
@@ -993,6 +1083,7 @@ void updateGame(Game& game, float deltaTime)
     }
     if (game.state != GameState::Playing) return;
     updateEffects(game.effects, deltaTime);
+    if (game.bossDefeated && handleLevelEnd(game)) return;
     updateParallax(game, deltaTime);
     updateDifficulty(game, deltaTime);
     updateInvulnerability(game.player, deltaTime);
@@ -1015,10 +1106,6 @@ void updateGame(Game& game, float deltaTime)
     removeDestroyedEnemyProjectiles(game);
     if (game.state == GameState::GameOver)
         return;
-    int previousLevel = game.level;
-    checkVictory(game);
-    if (game.state != GameState::Playing ||
-        game.level != previousLevel)
-        return;
+    if (handleLevelEnd(game)) return;
     checkLevelUp(game);
 }

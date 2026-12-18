@@ -109,6 +109,9 @@ void startChaosAttack(Game& game, EnemyState& enemy)
     enemy.attackWarning = true;
     enemy.shootTimer = 0.0f;
     enemy.spiralTimer = 0.0f;
+
+    spawnEnemyCast(game, enemy, EffectType::HolyCast,
+        getAngleToPlayer(game, enemy));
 }
 void updateChaosAttack(Game& game, EnemyState& enemy,
     float deltaTime)
@@ -191,10 +194,10 @@ void updateOrochiPhaseThree(Game& game, EnemyState& enemy,
         enemy.spiralTimer -= 0.065f;
     }
 
-    enemy.attackWarning = enemy.shootTimer >= 1.6f;
+    enemy.attackWarning = enemy.shootTimer >= 2.8f;
 
     if (enemy.burstShotsRemaining == 0
-        && enemy.shootTimer >= 2.0f)
+        && enemy.shootTimer >= 3.2f)
     {
         fireCircularPattern(game, enemy);
     }
@@ -229,11 +232,18 @@ bool handleChaosAttack(Game& game, EnemyState& enemy,
 
     return true;
 }
-void updateOrochiPhase(EnemyState& enemy)
+void updateOrochiPhase(Game& game, EnemyState& enemy)
 {
     int phase = getOrochiPhase(enemy);
 
     if (phase == enemy.previousPhase) return;
+
+    if (enemy.previousPhase != 0)
+    {
+        spawnEffect(game.effects, getEffectAnimation(EffectType::Shockwave),
+            enemy.rect.x + enemy.rect.w / 2.0f,
+            enemy.rect.y + enemy.rect.h / 2.0f, 1.8f);
+    }
 
     enemy.previousPhase = phase;
     enemy.shootTimer = 0.0f;
@@ -251,7 +261,7 @@ void updateOrochiShooting(Game& game, EnemyState& enemy, float deltaTime)
         return;
     }
 
-    updateOrochiPhase(enemy);
+    updateOrochiPhase(game, enemy);
 
     if (handleChaosAttack(game, enemy, deltaTime)) return;
 
